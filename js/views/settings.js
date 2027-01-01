@@ -142,6 +142,6 @@ function viErr(m) {
   if (ck) return ({ transactions_amount_check: 'số tiền phải từ 0 trở lên', habits_target_check: 'mục tiêu 1–31', items_range_ok: 'ngày kết thúc trước ngày bắt đầu', budgets_valid_from_check: 'tháng hiệu lực phải là ngày 1' })[ck[1]] || 'dữ liệu không hợp lệ (' + ck[1] + ')';
   if (/row-level security/i.test(m)) return 'không có quyền ghi dòng này';
   if (/foreign key/i.test(m)) return 'mục liên quan không còn trên máy chủ';
-  if (/does not exist|relation|PGRST205|Could not find the table|column/i.test(m)) return 'máy chủ chưa có bảng/cột này – chạy file SQL nâng cấp mới nhất (07_quy_tich_luy.sql)';
+  if (/does not exist|relation|PGRST205|Could not find the table|column/i.test(m)) return 'máy chủ chưa có bảng/cột này – chạy các file SQL nâng cấp mới (07_quy_tich_luy.sql, 09_nguon_gia_du_phong.sql)';
   return m;
 }

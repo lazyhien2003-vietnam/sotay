@@ -358,16 +358,22 @@ Views.finance = {
     let h = '<div class="kpis">' + kpi('Giá trị vàng', fmtS(hv.gold)) + kpi('Ngoại tệ quy đổi', fmtS(hv.fx)) + kpi('Lãi/lỗ chưa thực hiện', fmtS(hv.gold + hv.fx - hv.cost), hv.gold + hv.fx - hv.cost >= 0 ? 'good' : 'bad') + kpi('Tỷ trọng / tổng tài sản', nw && nw.assets ? Math.round((hv.gold + hv.fx) / nw.assets * 1000) / 10 + '%' : '–') + '</div>' +
       '<div class="card"><div class="row"><h2 class="grow">Bảng giá</h2><button class="btn sm primary" id="pUpd">Cập nhật giá ngay</button><button class="btn sm" id="pcAdd">+ Mã</button></div><div id="pRes" class="small"></div>' +
       D.price_codes.map(c => { const p = IDX.priceLatest.get(c.code), o = hv.byCode.get(c.code), old = p && Core.diffDays(p.day, today) > 7;
-        return '<div class="list-i"><div class="m link" data-pc="' + c.id + '"><b>' + esc(c.code) + '</b> ' + esc(c.name || '') + '<div class="small mute">' + (p ? 'mua ' + fmtD(p.buy, 2) + (p.sell ? ' · bán ' + fmtD(p.sell, 2) : '') + ' / ' + esc(c.quote_unit || '') + ' · <span class="' + (old ? 'warn' : '') + '">' + dFull(p.day) + '</span>' + (p.source ? ' · ' + esc(p.source) : '') : 'chưa có giá') + (c.src_kind !== 'manual' ? ' · tự động' : '') + '</div></div><div style="text-align:right">' + (o ? '<b>' + fmtS(o.value) + '</b><div class="small mute">' + fmtD(o.qty, 2) + ' ' + esc(c.hold_unit || '') + '</div>' : '') + '<button class="btn sm" data-pm="' + c.code + '">Nhập giá</button></div></div>'; }).join('') + '</div>' +
+        return '<div class="list-i"><div class="m link" data-pc="' + c.id + '"><b>' + esc(c.code) + '</b> ' + esc(c.name || '') + '<div class="small mute">' + (p ? 'mua ' + fmtD(p.buy, 2) + (p.sell ? ' · bán ' + fmtD(p.sell, 2) : '') + ' / ' + esc(c.quote_unit || '') + ' · <span class="' + (old ? 'warn' : '') + '">' + dFull(p.day) + '</span>' + (p.source ? ' · ' + esc(p.source) : '') : 'chưa có giá') + (c.src_kind && c.src_kind !== 'manual' ? ' · tự động' + ((c.src_alt || []).length ? ' (' + (1 + c.src_alt.length) + ' nguồn)' : '') : ' · <span class="warn">nhập tay – bấm để thêm nguồn</span>') + '</div></div><div style="text-align:right">' + (o ? '<b>' + fmtS(o.value) + '</b><div class="small mute">' + fmtD(o.qty, 2) + ' ' + esc(c.hold_unit || '') + '</div>' : '') + '<button class="btn sm" data-pm="' + c.code + '">Nhập giá</button></div></div>'; }).join('') + '</div>' +
       '<div class="card"><div class="row"><h2 class="grow">Sổ nắm giữ</h2><button class="btn sm" id="hAdd">+ Thêm lô</button></div>' +
       (D.holdings.length ? D.holdings.slice().sort((a, b) => (a.sold - b.sold) || String(b.acquired).localeCompare(String(a.acquired))).map(x => { const uv = unitValue(x.code), v = (uv || 0) * x.qty, cost = x.qty * x.unit_cost;
         return '<div class="list-i link" data-h="' + x.id + '"><div class="m">' + esc((x.lot ? x.lot + ' · ' : '') + x.code) + ' · ' + fmtD(x.qty, 2) + ' ' + esc((pcode(x.code) || {}).hold_unit || '') + (x.sold ? ' <span class="mute">(đã bán)</span>' : '') + '<div class="small mute">' + esc([dFull(x.acquired), 'vốn ' + fmt(cost), x.purpose, x.place].filter(Boolean).join(' · ')) + '</div></div>' + (x.sold ? '' : '<div style="text-align:right"><b>' + fmtS(v) + '</b><div class="small ' + (v - cost >= 0 ? 'good' : 'bad') + '">' + (v - cost >= 0 ? '+' : '') + fmtS(v - cost) + '</div></div>') + '</div>'; }).join('') : empty('Chưa có lô nắm giữ.')) + '</div>';
     $('#view').innerHTML = h;
     $('#pUpd').onclick = () => this.updatePrices();
+    if (FnS.priceRes) { $('#pRes').innerHTML = FnS.priceRes + '<div class="small mute"><a href="#" id="pResX">Ẩn kết quả</a></div>'; this.bindRes(); }
     $('#pcAdd').onclick = () => this.pcForm(null); $('#hAdd').onclick = () => this.holdForm(null);
     $$('[data-pc]').forEach(e => e.onclick = () => this.pcForm(byId('price_codes', e.dataset.pc)));
     $$('[data-h]').forEach(e => e.onclick = () => this.holdForm(byId('holdings', e.dataset.h)));
     $$('[data-pm]').forEach(e => e.onclick = () => this.priceForm(e.dataset.pm));
+  },
+  bindRes() {
+    const r = $('#pRes'); if (!r) return;
+    $$('[data-fixpc]', r).forEach(a => a.onclick = e => { e.preventDefault(); const c = D.price_codes.find(x => x.code === a.dataset.fixpc); if (c) this.pcForm(c); });
+    if ($('#pResX')) $('#pResX').onclick = e => { e.preventDefault(); FnS.priceRes = ''; r.innerHTML = ''; };
   },
   async updatePrices() {
     const r = $('#pRes'); if (!navigator.onLine) return r.innerHTML = '<span class="bad">Cần có mạng.</span>';
@@ -375,7 +381,15 @@ Views.finance = {
     try {
       const { data, error } = await Sync.client().functions.invoke('update-prices', { body: { manual: true } });
       if (error) throw error;
-      r.innerHTML = (data.results || []).map(x => '<div class="' + (x.ok ? 'good' : 'bad') + '">' + (x.ok ? '✔ ' : '✘ ') + esc(x.code) + ': ' + esc(x.ok ? (x.old != null ? fmtD(x.old) + ' → ' : '') + fmtD(x.buy) : x.error) + '</div>').join('') || 'Không có mã nào được cấu hình tự động.';
+      const res = data.results || [];
+      r.innerHTML = res.map(x => x.ok
+        ? '<div class="good">✔ <b>' + esc(x.code) + '</b>: ' + (x.old != null ? fmtD(x.old, 2) + ' → ' : '') + fmtD(x.buy, 2) + ' <span class="mute">(' + esc(x.source || '') + (x.used ? ', nguồn dự phòng ' + x.used : '') + ')</span>' +
+            (x.tried && x.tried.length ? '<div class="small warn">Nguồn trước lỗi: ' + x.tried.map(t => esc(t.source + ' – ' + t.error)).join('; ') + '</div>' : '') + '</div>'
+        : '<div class="bad">✘ <b>' + esc(x.code) + '</b>: không cập nhật được từ ' + (x.tried || []).length + ' nguồn' + (x.tried || []).map(t => '<div class="small">· ' + esc(t.source + ': ' + t.error) + '</div>').join('') +
+            '<div class="small">→ Cần lấy từ nguồn khác: <a href="#" data-fixpc="' + esc(x.code) + '">bấm để thêm/đổi nguồn</a> hoặc dùng nút "Nhập giá".</div></div>').join('') ||
+        'Chưa có mã nào có nguồn tự động – bấm vào từng mã để thêm nguồn.';
+      if (data.failed) r.insertAdjacentHTML('afterbegin', '<div class="warn"><b>' + data.failed + ' mã chưa cập nhật được</b> – xem lý do bên dưới.</div>');
+      FnS.priceRes = r.innerHTML; this.bindRes();
       await Sync.now();
     } catch (e) {
       r.innerHTML = '<span class="bad">' + esc(await fnErr(e, 'update-prices')) + ' Xem hướng dẫn Bước 11. Vẫn nhập giá tay được bằng nút "Nhập giá".</span>';
@@ -390,15 +404,76 @@ Views.finance = {
   },
   pcForm(c) {
     const isNew = !c; c = c || { id: uuid(), grp: 'Ngoại tệ', factor: 1, src_kind: 'manual', src_mult: 1, src_field: 'transfer', sort: D.price_codes.length };
-    formModal({ title: isNew ? 'Thêm mã' : 'Mã ' + c.code, row: c,
+    const KIND = [['html', 'Trang web (tìm theo nhãn)'], ['json', 'API dữ liệu JSON'], ['vcb', 'Vietcombank XML (thường bị chặn)']];
+    let srcs = [];
+    if (c.src_kind && c.src_kind !== 'manual') srcs.push({ kind: c.src_kind, url: c.src_url || '', label: c.src_label || '', path: c.src_path || '', mult: c.src_mult || 1, field: c.src_field || 'transfer' });
+    (Array.isArray(c.src_alt) ? c.src_alt : []).forEach(x => srcs.push(Object.assign({ url: '', label: '', path: '', mult: 1, field: 'transfer' }, x)));
+    const code = () => (($('#ff_code') || {}).value || c.code || '').trim().toUpperCase();
+    const PRESETS = () => [
+      ['Tỷ giá ngân hàng (Techcombank) – baoquocte.vn', { kind: 'html', url: 'https://baoquocte.vn/ty-gia', label: code(), path: '1,2', mult: 1 }],
+      ['Tỷ giá Vietcombank (XML)', { kind: 'vcb', url: '', label: code(), path: '', mult: 1, field: 'transfer' }],
+      ['Vàng Phú Quý – Nhẫn tròn 999.9 (baolamdong.vn)', { kind: 'html', url: 'https://baolamdong.vn/gia-vang/gia-vang-phu-quy', label: 'Nhẫn tròn Phú Quý 999.9', path: '0,2', mult: 1 }],
+      ['Vàng Phú Quý – Vàng trang sức 999 (baolamdong.vn)', { kind: 'html', url: 'https://baolamdong.vn/gia-vang/gia-vang-phu-quy', label: 'Vàng trang sức 999', path: '0,2', mult: 1 }],
+      ['Vàng Phú Quý – Vàng miếng SJC (baolamdong.vn)', { kind: 'html', url: 'https://baolamdong.vn/gia-vang/gia-vang-phu-quy', label: 'Vàng miếng SJC', path: '0,2', mult: 1 }]];
+    const readSrcs = body => { $$('.src', body).forEach(el => { const o = srcs[+el.dataset.i]; if (!o) return; $$('[data-k]', el).forEach(f => { o[f.dataset.k] = f.dataset.k === 'mult' ? (parseFloat(String(f.value).replace(',', '.')) || 1) : f.value.trim(); }); }); };
+    const one = (o, i) => '<div class="src" data-i="' + i + '"><div class="row"><b class="grow">' + (i ? 'Nguồn dự phòng ' + i : 'Nguồn chính') + '</b>' + (i ? '<button type="button" class="btn sm ghost" data-up="' + i + '" title="Đưa lên trước">↑</button>' : '') + '<button type="button" class="btn sm ghost" data-del="' + i + '">Xóa</button></div>' +
+      '<select class="f sm" data-k="kind">' + KIND.map(([k, l]) => '<option value="' + k + '"' + (o.kind === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
+      (o.kind !== 'vcb' ? '<div class="small mute" style="margin-top:6px">' + (o.kind === 'json' ? 'Địa chỉ API' : 'Địa chỉ trang web') + '</div><input class="f sm" data-k="url" placeholder="Địa chỉ trang, vd. https://…" value="' + esc(o.url || '') + '" autocomplete="off" inputmode="url">' : '') +
+      '<div class="two"><div><div class="small mute" style="margin-top:6px">' + (o.kind === 'json' ? 'Đường dẫn giá mua|giá bán' : o.kind === 'vcb' ? 'Mã tiền' : 'Nhãn (chữ đứng ngay trước giá)') + '</div>' + (o.kind === 'json' ? '<input class="f sm" data-k="path" placeholder="data.0.buy|data.0.sell" value="' + esc(o.path || '') + '">' : '<input class="f sm" data-k="label" placeholder="' + (o.kind === 'vcb' ? 'Mã tiền, vd. JPY' : 'Nhãn ngay trước con số, vd. JPY') + '" value="' + esc(o.label || '') + '">') + '</div>' +
+      '<div><div class="small mute" style="margin-top:6px">' + (o.kind === 'html' ? 'Vị trí số mua,bán · nhân với' : o.kind === 'vcb' ? 'Loại giá' : 'Nhân giá với') + '</div><div class="row" style="gap:6px">' + (o.kind === 'html' ? '<input class="f sm" data-k="path" placeholder="vị trí mua,bán vd. 0,2" value="' + esc(o.path || '') + '" title="Đếm từ 0 các số đứng sau nhãn">' : '') +
+        (o.kind === 'vcb' ? '<select class="f sm" data-k="field"><option value="transfer"' + (o.field !== 'buy' ? ' selected' : '') + '>Mua chuyển khoản</option><option value="buy"' + (o.field === 'buy' ? ' selected' : '') + '>Mua tiền mặt</option></select>' : '<input class="f sm" data-k="mult" style="max-width:90px" title="Nhân giá lấy về với (trang ghi nghìn đồng → 1000)" placeholder="× 1" value="' + esc(o.mult && o.mult !== 1 ? o.mult : '') + '">') + '</div></div></div>' +
+      '<div class="row" style="gap:8px;margin-top:4px"><button type="button" class="btn sm" data-test="' + i + '">Kiểm tra nguồn này</button><span class="small mute grow">' + (o.kind === 'html' ? 'App tìm nhãn trên trang rồi lấy các con số ngay sau nhãn' : o.kind === 'json' ? 'Đường dẫn tới giá mua|giá bán trong dữ liệu JSON' : 'Chỉ dùng được khi Vietcombank không chặn') + '</span></div><div class="small" data-res="' + i + '"></div></div>';
+    const draw = body => {
+      $('#srcBox', body).innerHTML = '<h2>Nguồn cập nhật giá tự động</h2><p class="small mute">Máy chủ thử <b>nguồn chính</b> trước; nếu lỗi, giá bằng 0 hoặc lệch quá 25% so với giá đang lưu thì tự chuyển sang <b>nguồn dự phòng</b> kế tiếp và báo lại. Không có nguồn nào = nhập giá tay.</p>' +
+        (srcs.length ? srcs.map(one).join('') : '<div class="empty small">Chưa có nguồn – giá nhập tay.</div>') +
+        '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn sm" id="srcAdd">+ Thêm nguồn (nhập địa chỉ)</button><select class="f sm" id="srcPre" style="max-width:100%;flex:1"><option value="">+ Thêm từ mẫu có sẵn…</option>' + PRESETS().map(([l], k) => '<option value="' + k + '">' + esc(l) + '</option>').join('') + '</select>' + (srcs.length > 1 ? '<button type="button" class="btn sm" id="srcAll">Kiểm tra tất cả</button>' : '') + '</div><div class="small" id="srcAllRes"></div>';
+      $('#srcAdd', body).onclick = () => { readSrcs(body); srcs.push({ kind: 'html', url: '', label: code(), path: '', mult: 1, field: 'transfer' }); draw(body); const u = $$('.src [data-k="url"]', body).pop(); if (u) u.focus(); };
+      $('#srcPre', body).onchange = e => { if (e.target.value === '') return; readSrcs(body); srcs.push(Object.assign({}, PRESETS()[+e.target.value][1])); draw(body); };
+      $$('[data-del]', body).forEach(b => b.onclick = () => { readSrcs(body); srcs.splice(+b.dataset.del, 1); draw(body); });
+      $$('[data-up]', body).forEach(b => b.onclick = () => { readSrcs(body); const k = +b.dataset.up; [srcs[k - 1], srcs[k]] = [srcs[k], srcs[k - 1]]; draw(body); });
+      $$('.src [data-k="kind"]', body).forEach(sel => sel.onchange = () => { readSrcs(body); draw(body); });
+      $$('[data-test]', body).forEach(b => b.onclick = async () => { readSrcs(body); const k = +b.dataset.test; b.disabled = true; await test(body, k); b.disabled = false; });
+      if ($('#srcAll', body)) $('#srcAll', body).onclick = async () => {
+        readSrcs(body); const box = $('#srcAllRes', body); box.textContent = 'Đang kiểm tra ' + srcs.length + ' nguồn…'; const ok = [];
+        for (let k = 0; k < srcs.length; k++) if (await test(body, k)) ok.push(k);
+        box.innerHTML = ok.length ? (ok[0] === 0 ? '<span class="good">✔ Nguồn chính dùng được.</span>' : '<span class="warn">Nguồn chính lỗi – máy chủ sẽ lấy từ nguồn dự phòng ' + ok[0] + '. Có thể bấm ↑ để đưa nguồn này lên làm nguồn chính.</span>') : '<span class="bad">✘ Không nguồn nào lấy được giá – cần thêm nguồn khác (nhập địa chỉ trang web khác) hoặc nhập giá tay.</span>';
+      };
+    };
+    const test = async (body, k) => {
+      const o = srcs[k], box = $('[data-res="' + k + '"]', body); if (!box) return false;
+      if (o.kind !== 'vcb' && !/^https?:\/\//i.test(o.url || '')) { box.innerHTML = '<span class="bad">Nhập địa chỉ trang bắt đầu bằng https://</span>'; return false; }
+      if (!navigator.onLine) { box.innerHTML = '<span class="bad">Cần có mạng để kiểm tra.</span>'; return false; }
+      box.textContent = 'Đang đọc trang…';
+      try {
+        const { data, error } = await Sync.client().functions.invoke('update-prices', { body: { code: code(), test: o } });
+        if (error) throw error;
+        if (!data.ok) { box.innerHTML = '<span class="bad">✘ ' + esc(data.error) + '</span><div class="small mute">→ Thử nguồn khác: sửa nhãn/địa chỉ, chọn mẫu có sẵn, hoặc thêm nguồn dự phòng.</div>'; return false; }
+        const ix = String(o.path || '').match(/^\s*(\d+)\s*,\s*(\d+)\s*$/);
+        box.innerHTML = '<span class="' + (data.warn ? 'warn' : 'good') + '">' + (data.warn ? '⚠ ' : '✔ ') + 'Đọc được: mua <b>' + fmtD(data.buy, 2) + '</b>' + (data.sell ? ' · bán <b>' + fmtD(data.sell, 2) + '</b>' : '') + ' (' + esc(data.source) + ')</span>' +
+          (data.last ? '<div class="small mute">Giá đang lưu: ' + fmtD(data.last, 2) + (data.deviation != null ? ' · chênh ' + (data.deviation >= 0 ? '+' : '') + (Math.round(data.deviation * 1000) / 10) + '%' : '') + '</div>' : '') +
+          (data.warn ? '<div class="small warn">' + esc(data.warn) + '</div>' : '') +
+          (data.numbers ? '<div class="small mute">Các số sau nhãn: ' + data.numbers.map((n, q) => { const used = ix ? (q === +ix[1] || q === +ix[2]) : false; return '<span class="pill' + (used ? ' on' : '') + '">[' + q + '] ' + fmtD(n, 2) + '</span>'; }).join(' ') + '</div><div class="small mute">Nếu lấy nhầm số, gõ lại ô "vị trí mua,bán" theo số trong ngoặc vuông, vd. 0,2.</div>' : '') +
+          (data.snippet ? '<div class="small mute">Đoạn trang: “' + esc(data.snippet.slice(0, 160)) + '…”</div>' : '');
+        return !data.warn;
+      } catch (e) { box.innerHTML = '<span class="bad">' + esc(await fnErr(e, 'update-prices')) + '</span>'; return false; }
+    };
+    formModal({ title: isNew ? 'Thêm mã giá' : 'Mã ' + c.code, row: c, wide: true,
       fields: [{ k: 'code', label: 'Mã', req: true, half: true }, { k: 'grp', label: 'Nhóm', type: 'select', req: true, opts: ['Ngoại tệ', 'Vàng', 'Khác'], half: true }, { k: 'name', label: 'Tên' },
-        { k: 'hold_unit', label: 'Đơn vị nắm giữ', half: true, ph: 'chỉ, USD' }, { k: 'quote_unit', label: 'Đơn vị niêm yết', half: true, ph: 'lượng, USD' }, { k: 'factor', label: 'Hệ số (giữ / niêm yết)', type: 'number', help: 'VD giữ theo chỉ, niêm yết theo lượng → 0,1' },
-        { k: 'src_kind', label: 'Nguồn tự cập nhật', type: 'select', req: true, opts: [['manual', 'Nhập tay'], ['vcb', 'Tỷ giá Vietcombank (XML)'], ['html', 'Trang web – tìm theo nhãn'], ['json', 'Dữ liệu JSON']] },
-        { k: 'src_field', label: 'Lấy giá Vietcombank', type: 'select', opts: [['transfer', 'Mua chuyển khoản'], ['buy', 'Mua tiền mặt'], ['sell', 'Bán ra']], show: v => v.src_kind === 'vcb' },
-        { k: 'src_url', label: 'Đường dẫn', show: v => v.src_kind === 'html' || v.src_kind === 'json' }, { k: 'src_label', label: 'Nhãn (đúng chữ trên trang)', show: v => v.src_kind === 'html', help: 'App lấy 2 số sau nhãn làm giá mua, giá bán' },
-        { k: 'src_path', label: 'Đường dẫn JSON giá mua|giá bán', show: v => v.src_kind === 'json', ph: 'data.0.buy|data.0.sell' }, { k: 'src_mult', label: 'Nhân giá lấy về với', type: 'number', show: v => v.src_kind === 'html' || v.src_kind === 'json', help: 'Trang ghi nghìn đồng/lượng → 1000' }],
+        { k: 'hold_unit', label: 'Đơn vị nắm giữ', half: true, ph: 'chỉ, USD' }, { k: 'quote_unit', label: 'Đơn vị niêm yết', half: true, ph: 'lượng, USD' }, { k: 'factor', label: 'Hệ số (giữ / niêm yết)', type: 'number', help: 'VD giữ theo chỉ, niêm yết theo lượng → 0,1' }],
+      extra: '<div class="card srcbox" id="srcBox"></div>',
+      bind: body => draw(body),
       onDelete: isNew ? null : async () => { await remove('price_codes', c); this.render(false); },
-      onSave: async v => { await save('price_codes', Object.assign({}, c, v, { code: v.code.toUpperCase(), factor: v.factor || 1, src_mult: v.src_mult || 1 })); this.render(false); } });
+      onSave: async v => {
+        const body = $('#modalBody'); readSrcs(body);
+        const clean = srcs.filter(o => o.kind === 'vcb' || (o.url && /^https?:\/\//i.test(o.url)));
+        if (clean.length < srcs.length) return 'Có nguồn chưa nhập địa chỉ trang (https://…) – nhập hoặc xóa nguồn đó.';
+        if (clean.some(o => o.kind === 'html' && !o.label)) return 'Nguồn trang web cần có Nhãn.';
+        const m = clean[0] || { kind: 'manual' };
+        await save('price_codes', Object.assign({}, c, v, { code: v.code.toUpperCase(), factor: v.factor || 1,
+          src_kind: m.kind, src_url: m.url || null, src_label: m.label || null, src_path: m.path || null, src_mult: m.mult || 1, src_field: m.field || 'transfer',
+          src_alt: clean.slice(1).map(o => ({ kind: o.kind, url: o.url || null, label: o.label || null, path: o.path || null, mult: o.mult || 1, field: o.field || 'transfer' })) }));
+        this.render(false);
+      } });
   },
   holdForm(x) {
     const isNew = !x; x = x || { id: uuid(), acquired: todayStr(), qty: 0, unit_cost: 0, sold: false };
