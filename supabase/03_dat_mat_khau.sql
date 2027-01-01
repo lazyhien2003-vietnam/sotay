@@ -8,8 +8,8 @@
 -- =====================================================================
 do $$
 declare
-  owner_email text := 'email-cua-anh@gmail.com';   -- ← EMAIL ĐĂNG NHẬP APP
-  new_pass    text := 'Mat-khau-tam-thoi-2027';    -- ← MẬT KHẨU (ít nhất 8 ký tự)
+  owner_email text := 'Lazyhien2003@gmail.com';   -- ← EMAIL ĐĂNG NHẬP APP
+  new_pass    text := 'Daohien@2026';    -- ← MẬT KHẨU (ít nhất 8 ký tự)
   n int;
 begin
   if length(new_pass) < 8 then raise exception 'Mật khẩu cần ít nhất 8 ký tự.'; end if;
