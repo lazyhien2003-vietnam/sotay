@@ -165,10 +165,17 @@ const Sync = (() => {
     if (error) throw error;
     user = data.user; st.needLogin = false; return data.user;
   }
+  async function signInPassword(email, password) {
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error; user = data.user; st.needLogin = false; return data.user;
+  }
+  async function setPassword(password) {
+    const { error } = await sb.auth.updateUser({ password }); if (error) throw error;
+  }
   async function signOut() { if (sb) await sb.auth.signOut({ scope: 'local' }); user = null; }
 
   return {
     configured, client: () => sb, status: () => Object.assign({}, st), subscribe: f => { subs.add(f); f(Object.assign({}, st)); return () => subs.delete(f); },
-    start, now, kick, retryErrors, dropErrors, session, sendCode, verifyCode, verifyLink, signOut, user: () => user, onPulled: null
+    start, now, kick, retryErrors, dropErrors, session, sendCode, verifyCode, verifyLink, signInPassword, setPassword, signOut, user: () => user, onPulled: null
   };
 })();

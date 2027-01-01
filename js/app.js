@@ -1,7 +1,7 @@
 /* =====================================================================
    SỔ TAY CUỘC ĐỜI – BẢN THỬ PWA (Giao dịch + Thói quen, chạy offline)
    ===================================================================== */
-const APP_VERSION = '0.1.1';
+const APP_VERSION = '0.1.2';
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -130,28 +130,58 @@ function renderChip(s) {
 /* ---------------- Màn hình chưa cấu hình / đăng nhập ---------------- */
 function gate(html) { $('#app').hidden = true; $('#screen').innerHTML = '<div class="gate"><div class="box"><img src="icons/icon-192.png" alt="">' + html + '</div></div>'; }
 function gateSetup() {
-  gate('<h2>Chưa kết nối Supabase</h2><p class="mute">Mở file <code>config.js</code>, dán <b>Project URL</b> và <b>publishable key</b> của dự án Supabase rồi tải lại trang. Xem Hướng dẫn triển khai, Bước 3.</p>');
+  gate('<h2>Chưa kết nối Supabase</h2><p class="mute">Mở file <code>config.js</code>, dán <b>Project URL</b> và <b>publishable key</b> của dự án Supabase rồi tải lại trang. Xem Hướng dẫn triển khai, Bước 4. Chú ý viết đúng dạng <code>SUPABASE_URL: \'https://…\'</code>, không dán dạng <code>NEXT_PUBLIC_…=</code>.</p>');
 }
 function gateLogin(msg) {
-  gate('<h2>Đăng nhập</h2><p class="mute small">' + esc(msg || 'Nhập email – Supabase gửi email có đường link đăng nhập. Mỗi thiết bị chỉ cần làm một lần.') + '</p>' +
-    '<label class="l" for="lgE">Email</label><input class="f" id="lgE" type="email" autocomplete="email" inputmode="email" placeholder="ban@gmail.com">' +
-    '<div id="lgCodeBox" hidden><label class="l" for="lgC">Dán đường link trong email (hoặc nhập mã số nếu email có mã)</label><textarea class="f" id="lgC" rows="3" autocomplete="one-time-code" placeholder="https://….supabase.co/auth/v1/verify?token=…"></textarea>' +
-    '<p class="small mute" style="margin:6px 0 0">Trong email, <b>nhấn giữ</b> nút/đường link <b>Sign in</b> → <b>Sao chép liên kết</b> → dán vào ô trên. <b>Đừng chạm mở link</b> trên điện thoại (link chỉ dùng được 1 lần). Trên máy tính có thể bấm thẳng vào link.</p></div>' +
-    '<div class="err-t" id="lgErr"></div><button class="btn primary block" id="lgBtn">Gửi mã</button>');
+  const mode = localStorage.getItem('sotay-login-mode') === 'link' ? 'link' : 'pw';
+  gate('<h2>Đăng nhập</h2>' + (msg ? '<p class="mute small">' + esc(msg) + '</p>' : '') +
+    '<label class="l" for="lgE">Email</label><input class="f" id="lgE" type="email" autocomplete="username" inputmode="email" placeholder="ban@gmail.com">' +
+    // --- Cách 1: mật khẩu (khuyên dùng trên iPhone) ---
+    '<div id="lgPw"' + (mode === 'pw' ? '' : ' hidden') + '><label class="l" for="lgP">Mật khẩu</label><input class="f" id="lgP" type="password" autocomplete="current-password">' +
+    '<div class="err-t" id="lgErrP"></div><button class="btn primary block" id="lgBtnP">Đăng nhập</button>' +
+    '<p class="small mute" style="margin-top:14px">Chưa đặt mật khẩu? <a href="#" id="toLink">Đăng nhập bằng link qua email</a> (nên làm trên máy tính), rồi vào Cài đặt → Mật khẩu đăng nhập.</p></div>' +
+    // --- Cách 2: link / mã qua email ---
+    '<div id="lgLink"' + (mode === 'link' ? '' : ' hidden') + '><p class="small mute" style="margin:8px 0 0">Supabase gửi email có nút <b>Sign in</b>. Trên máy tính: bấm thẳng vào nút đó. Trên điện thoại: nên dùng mật khẩu (nhấn giữ link trên iPhone sẽ làm link bị dùng mất).</p>' +
+    '<div id="lgCodeBox" hidden><label class="l" for="lgC">Dán đường link trong email (hoặc nhập mã số nếu email có mã)</label><textarea class="f" id="lgC" rows="3" autocomplete="one-time-code" placeholder="https://….supabase.co/auth/v1/verify?token=…"></textarea></div>' +
+    '<div class="err-t" id="lgErr"></div><button class="btn primary block" id="lgBtn">Gửi email đăng nhập</button>' +
+    '<p class="small mute" style="margin-top:14px"><a href="#" id="toPw">← Đăng nhập bằng mật khẩu</a></p></div>');
   const e = $('#lgE'), c = $('#lgC'), b = $('#lgBtn'), er = $('#lgErr');
   e.value = localStorage.getItem('sotay-last-email') || '';
+  const viMsg = x => { const m = (x && x.message) || String(x);
+    return /invalid login credentials/i.test(m) ? 'Sai email hoặc mật khẩu (hoặc tài khoản chưa đặt mật khẩu).'
+      : /email not confirmed/i.test(m) ? 'Email chưa được xác nhận – đăng nhập một lần bằng link qua email trên máy tính.'
+      : /rate|security purposes|after \d+ seconds/i.test(m) && !/email rate/i.test(m) ? 'Thao tác quá nhanh – đợi khoảng 1 phút rồi thử lại.'
+      : /expired|invalid/i.test(m) ? 'Link/mã sai, đã dùng rồi hoặc đã hết hạn – gửi email mới rồi dùng link mới nhất.'
+      : /signups? not allowed|not allowed for otp/i.test(m) ? 'Email này chưa có quyền vào app.'
+      : /email rate limit|over_email_send/i.test(m) ? 'Đã hết lượt gửi email trong giờ này (bộ gửi mặc định của Supabase chỉ cho 2 email/giờ) – thử lại sau.' : m; };
+  const getEmail = errEl => { const v = e.value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(v)) { errEl.textContent = 'Email chưa đúng.'; return null; } return v; };
+  const sw = m => { localStorage.setItem('sotay-login-mode', m); $('#lgPw').hidden = m !== 'pw'; $('#lgLink').hidden = m !== 'link'; };
+  $('#toLink').onclick = ev => { ev.preventDefault(); sw('link'); };
+  $('#toPw').onclick = ev => { ev.preventDefault(); sw('pw'); };
+  // Mật khẩu
+  const bp = $('#lgBtnP'), erp = $('#lgErrP');
+  bp.onclick = async () => {
+    erp.textContent = ''; if (!navigator.onLine) { erp.textContent = 'Cần có mạng để đăng nhập.'; return; }
+    const email = getEmail(erp); if (!email) return;
+    if (!$('#lgP').value) { erp.textContent = 'Nhập mật khẩu.'; return; }
+    bp.disabled = true;
+    try { const user = await Sync.signInPassword(email, $('#lgP').value); localStorage.setItem('sotay-last-email', email); await afterLogin(user); }
+    catch (x) { erp.textContent = viMsg(x); }
+    bp.disabled = false;
+  };
+  $('#lgP').addEventListener('keydown', ev => { if (ev.key === 'Enter') bp.click(); });
+  // Link qua email
   let step = 1;
   b.onclick = async () => {
     er.textContent = '';
     if (!navigator.onLine) { er.textContent = 'Cần có mạng để đăng nhập lần đầu.'; return; }
-    const email = e.value.trim().toLowerCase();
-    if (!/^\S+@\S+\.\S+$/.test(email)) { er.textContent = 'Email chưa đúng.'; return; }
+    const email = getEmail(er); if (!email) return;
     b.disabled = true;
     try {
       if (step === 1) {
         await Sync.sendCode(email); localStorage.setItem('sotay-last-email', email);
-        step = 2; $('#lgCodeBox').hidden = false; e.disabled = true; b.textContent = 'Đăng nhập'; c.focus();
-        er.innerHTML = '<span class="mute">Đã gửi email đăng nhập tới ' + esc(email) + '. Kiểm tra cả thư rác.</span>';
+        step = 2; $('#lgCodeBox').hidden = false; e.disabled = true; b.textContent = 'Đăng nhập';
+        er.innerHTML = '<span class="mute">Đã gửi email tới ' + esc(email) + '. Trên máy tính: bấm nút Sign in trong email. Kiểm tra cả thư rác.</span>';
       } else {
         const v = c.value.trim(); let user;
         if (/https?:\/\//.test(v)) user = await Sync.verifyLink(v);
@@ -162,15 +192,10 @@ function gateLogin(msg) {
         }
         await afterLogin(user);
       }
-    } catch (x) {
-      er.textContent = /rate|security purposes|after/i.test(x.message || '') ? 'Gửi mã quá nhanh – đợi khoảng 1 phút rồi thử lại.'
-        : /expired|invalid/i.test(x.message || '') ? 'Link/mã sai, đã dùng rồi hoặc đã hết hạn – gửi email mới (tải lại trang) rồi dán link mới nhất.'
-        : /signups? not allowed|not allowed for otp/i.test(x.message || '') ? 'Email này chưa có quyền vào app.'
-        : /email rate limit|over_email_send/i.test(x.message || '') ? 'Đã hết lượt gửi email trong giờ này (bộ gửi mặc định của Supabase chỉ cho 2 email/giờ) – thử lại sau.' : (x.message || String(x));
-    }
+    } catch (x) { er.textContent = viMsg(x); }
     b.disabled = false;
   };
-  [e, c].forEach(i => i.addEventListener('keydown', ev => { if (ev.key === 'Enter') b.click(); }));
+  (mode === 'pw' ? (e.value ? $('#lgP') : e) : e).focus();
 }
 
 /* ---------------- Khóa bằng mã PIN trên thiết bị ---------------- */
@@ -401,6 +426,7 @@ async function renderSettings() {
   $('#view').innerHTML =
     '<div class="card" id="syncBox"></div>' +
     '<div class="card"><h2>Thói quen</h2><div id="hbList"></div><button class="btn block" id="hbAdd" style="margin-top:8px">+ Thêm thói quen</button></div>' +
+    '<div class="card"><h2>Mật khẩu đăng nhập</h2><div class="list-i"><div class="m">Dùng để đăng nhập trên thiết bị mới (iPhone, máy khác) mà không cần email<div class="small mute">Dùng chung cho mọi thiết bị · ít nhất 8 ký tự</div></div><button class="btn" id="pwSet">Đặt / đổi</button></div></div>' +
     '<div class="card"><h2>Bảo mật trên thiết bị này</h2><div class="list-i"><div class="m">Mã PIN mở app<div class="small mute">' + (Lock.hasPin() ? 'Đang bật · tự khóa sau ' + Lock.minutes() + ' phút không dùng' : 'Chưa đặt – ai cầm máy đã đăng nhập đều mở được') + '</div></div><button class="btn" id="pinSet">' + (Lock.hasPin() ? 'Đổi' : 'Đặt PIN') + '</button>' + (Lock.hasPin() ? '<button class="btn" id="pinOff">Tắt</button>' : '') + '</div>' +
     (Lock.hasPin() ? '<div class="list-i"><div class="m">Tự khóa sau</div><select class="f" id="lockMin" style="width:auto">' + [1, 3, 5, 10, 30].map(m => '<option' + (m === Lock.minutes() ? ' selected' : '') + ' value="' + m + '">' + m + ' phút</option>').join('') + '</select></div>' : '') + '</div>' +
     '<div class="card"><h2>Dữ liệu</h2><div class="small mute">' + counts.map(([t, n]) => ({ accounts: 'Tài khoản', categories: 'Hạng mục', budgets: 'Mức ngân sách', habits: 'Thói quen', transactions: 'Giao dịch', habit_logs: 'Lượt tick' })[t] + ': ' + n).join(' · ') + '</div>' +
@@ -410,6 +436,7 @@ async function renderSettings() {
   renderHabitList();
   $('#hbAdd').onclick = () => habitForm(null);
   $('#pinSet').onclick = pinForm;
+  $('#pwSet').onclick = passwordForm;
   if ($('#pinOff')) $('#pinOff').onclick = async () => { if (await ask('Tắt mã PIN trên thiết bị này?', 'Tắt')) { Lock.clear(); renderSettings(); } };
   if ($('#lockMin')) $('#lockMin').onchange = e => { Lock.setMinutes(e.target.value); toast('Đã lưu'); };
   $('#csv').onclick = exportCsv;
@@ -470,6 +497,24 @@ function habitForm(h) {
     };
     if ($('#hOff')) $('#hOff').onclick = async () => { if (await ask('Ngừng theo dõi "' + h.name + '" từ hôm nay? Dữ liệu các ngày trước vẫn giữ.', 'Ngừng')) { const y = new Date(); y.setDate(y.getDate() - 1); put({ valid_to: ymd(y) }); } };
     if ($('#hOn')) $('#hOn').onclick = () => put({ valid_to: null });
+  });
+}
+function passwordForm() {
+  openModal('<h3>Mật khẩu đăng nhập</h3><p class="small mute">Dùng cho tài khoản <b>' + esc(Sync.user() ? Sync.user().email : '') + '</b> trên mọi thiết bị. Nên dài ít nhất 12 ký tự, không dùng lại mật khẩu của dịch vụ khác. Trình duyệt / iCloud Keychain có thể lưu giúp anh.</p>' +
+    '<input type="email" autocomplete="username" value="' + esc(Sync.user() ? Sync.user().email : '') + '" hidden>' +
+    '<label class="l" for="w1">Mật khẩu mới</label><input class="f" id="w1" type="password" autocomplete="new-password">' +
+    '<label class="l" for="w2">Nhập lại</label><input class="f" id="w2" type="password" autocomplete="new-password">' +
+    '<div class="err-t" id="wE"></div><div class="acts"><span class="sp"></span><button class="btn" id="wX">Hủy</button><button class="btn primary" id="wOk">Lưu</button></div>', () => {
+    $('#wX').onclick = closeModal;
+    $('#wOk').onclick = async () => {
+      const a = $('#w1').value, b = $('#w2').value;
+      if (a.length < 8) return $('#wE').textContent = 'Mật khẩu ít nhất 8 ký tự.';
+      if (a !== b) return $('#wE').textContent = 'Hai lần nhập không khớp.';
+      if (!navigator.onLine) return $('#wE').textContent = 'Cần có mạng để đặt mật khẩu.';
+      $('#wOk').disabled = true;
+      try { await Sync.setPassword(a); closeModal(); toast('✔ Đã đặt mật khẩu – dùng để đăng nhập trên iPhone và thiết bị khác'); }
+      catch (x) { $('#wE').textContent = /reauthenticat|recent/i.test(x.message || '') ? 'Supabase yêu cầu đăng nhập lại gần đây: đăng xuất, đăng nhập bằng link rồi đặt lại.' : /same/i.test(x.message || '') ? 'Mật khẩu mới trùng mật khẩu cũ.' : /weak|short|characters/i.test(x.message || '') ? 'Mật khẩu chưa đủ mạnh theo cài đặt của Supabase.' : (x.message || String(x)); $('#wOk').disabled = false; }
+    };
   });
 }
 function pinForm() {
