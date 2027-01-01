@@ -4,7 +4,7 @@
    lại – điện thoại sẽ báo "Có bản mới của app".
    Dữ liệu (Supabase) KHÔNG đi qua đây: app tự lưu trong IndexedDB.
    ===================================================================== */
-const VERSION = 'sotay-v2';
+const VERSION = 'sotay-v3';
 const SHELL = [
   './', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest',
   'vendor/supabase.js', 'js/db.js', 'js/sync.js', 'js/app.js',
