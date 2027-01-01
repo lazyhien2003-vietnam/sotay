@@ -6,10 +6,13 @@
    Mọi thao tác ghi của app đi qua DB.save() → ghi vào máy NGAY,
    đồng thời xếp vào outbox để Sync gửi lên khi có mạng.
    ===================================================================== */
-const TABLES = ['accounts', 'categories', 'budgets', 'habits', 'transactions', 'habit_logs']; // thứ tự gửi (bảng cha trước)
+// Thứ tự gửi lên máy chủ: bảng cha trước bảng con
+const TABLES = ['accounts', 'categories', 'budgets', 'funds', 'fund_events', 'assets', 'balances', 'loans',
+  'price_codes', 'prices', 'holdings', 'insurance', 'phases', 'goals', 'monthly_plans', 'settings',
+  'habits', 'habit_logs', 'daily_metrics', 'books', 'reading_logs', 'items', 'item_occurrences', 'transactions', 'push_subs'];
 
 const DB = (() => {
-  const NAME = 'sotay', VER = 1;
+  const NAME = 'sotay', VER = 2;
   let dbp = null;
   function open() {
     if (dbp) return dbp;

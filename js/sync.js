@@ -6,12 +6,19 @@
    Chạy khi: mở app, có mạng trở lại, quay lại app, sau mỗi lần lưu
    (trễ 1,5 giây) và mỗi 60 giây.
    ===================================================================== */
+/** Tên thiết bị (hiện trong nhật ký thay đổi) – đổi được ở Cài đặt */
+function deviceName() {
+  let n = localStorage.getItem('sotay-device');
+  if (!n) { const u = navigator.userAgent; n = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Máy tính Windows' : 'Trình duyệt'; localStorage.setItem('sotay-device', n); }
+  return encodeURIComponent(n).slice(0, 60);
+}
 const Sync = (() => {
   const C = window.SOTAY_CONFIG || {};
   const configured = !!(C.SUPABASE_URL && C.SUPABASE_KEY && !/YOUR-/.test(C.SUPABASE_URL + C.SUPABASE_KEY));
   const sb = configured && window.supabase ? window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit', storageKey: 'sotay-auth' },
-    global: { fetch: (u, o) => fetch(u, Object.assign({}, o, { cache: 'no-store' })) }   // luôn lấy dữ liệu mới nhất
+    global: { fetch: (u, o) => fetch(u, Object.assign({}, o, { cache: 'no-store' })),   // luôn lấy dữ liệu mới nhất
+              headers: { 'x-device': deviceName() } }                                       // tên thiết bị → nhật ký thay đổi
   }) : null;
 
   const st = { online: navigator.onLine, syncing: false, pending: 0, errors: 0, lastSync: null, needLogin: false, message: '' };
