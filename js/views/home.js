@@ -51,7 +51,10 @@ Views.home = {
   },
   alerts(ym, s, bud, rows) {
     const red = [], yel = [], today = todayStr();
-    if (bud && s.chi > bud) red.push(['Vượt ngân sách chi tháng ' + fmt(s.chi - bud) + ' đ', 'finance']);
+    // hạng mục có quỹ dự chi còn đủ tiền: khoản lớn đã được san đều → không tính là vượt ngân sách tháng
+    const covered = rows.filter(x => x.b && x.a > x.b && fundCovered(x.c, ym)), coveredOver = sum(covered, x => x.a - x.b);
+    rows = rows.filter(x => !covered.includes(x));
+    if (bud && s.chi - coveredOver > bud) red.push(['Vượt ngân sách chi tháng ' + fmt(s.chi - coveredOver - bud) + ' đ' + (coveredOver ? ' (không tính ' + fmtS(coveredOver) + ' chi từ quỹ dự chi)' : ''), 'finance']);
     rows.filter(x => x.b && x.a > x.b * 1.3).forEach(x => red.push(['"' + x.c.name + '" vượt ' + Math.round((x.a / x.b - 1) * 100) + '% ngân sách', 'tx']));
     rows.filter(x => x.b && x.a > x.b * 1.1 && x.a <= x.b * 1.3).forEach(x => yel.push(['"' + x.c.name + '" vượt ' + Math.round((x.a / x.b - 1) * 100) + '% ngân sách', 'tx']));
     rows.filter(x => !x.b && x.a).slice(0, 3).forEach(x => yel.push(['Chi ngoài ngân sách: ' + x.c.name + ' ' + fmt(x.a) + ' đ', 'tx']));
@@ -64,6 +67,8 @@ Views.home = {
     // công nợ, quỹ, giá
     D.loans.filter(l => l.kind === 'loan' && l.status !== 'closed').forEach(l => { const st = loanStatus(l); if (st.overdue) red.push(['Khoản cho vay ' + l.code + ' (' + (l.counterparty || '') + ') quá hạn ' + st.daysOver + ' ngày, còn ' + fmt(st.remaining) + ' đ', 'finance']); });
     D.loans.filter(l => l.kind === 'advance' && l.status !== 'closed').forEach(l => { const st = loanStatus(l); if (st.overdue) red.push(['Tạm ứng ' + l.code + ' quá hạn nộp quyết toán', 'finance']); });
+    if (ym === ymNow() && fundsCfg().asset_id) { const need = fundMonthlyTransfer(ym), done = fundTransferred(ym); if (need - done > 1000) yel.push(['Chưa chuyển đủ tiền quỹ dự chi tháng này: còn ' + fmt(need - done) + ' đ', 'finance']); }
+    if (D.savings.length) reconcile().rows.forEach(r => { if (r.diff != null && r.diff < -1000) yel.push(['Tài khoản ' + r.asset.name + ' thiếu ' + fmt(-r.diff) + ' đ so với các quỹ đang gửi (cuối ' + r.ym.slice(5) + '/' + r.ym.slice(0, 4) + ')', 'finance']); });
     D.funds.filter(f => f.active).forEach(f => { const st = fundStatus(f); if (st.balance < 0) yel.push(['Quỹ ' + f.code + ' ' + f.name + ' âm ' + fmt(-st.balance) + ' đ', 'finance']); if (st.next && Core.diffDays(today, st.next.next) <= 30 && st.next.e.amount > st.balance) yel.push(['Quỹ ' + f.code + ': khoản "' + st.next.e.title + '" (' + dShort(st.next.next) + ') cần ' + fmtS(st.next.e.amount) + ', quỹ còn ' + fmtS(st.balance), 'finance']); });
     if (D.holdings.some(h => !h.sold)) { const old = D.price_codes.filter(c => D.holdings.some(h => !h.sold && h.code === c.code)).filter(c => { const p = IDX.priceLatest.get(c.code); return !p || Core.diffDays(p.day, today) > 7; }); if (old.length) yel.push(['Giá ' + old.map(c => c.code).join(', ') + ' chưa cập nhật quá 7 ngày', 'finance']); }
     const lm = addMonth(ymNow(), -1); if (D.assets.length && !hasBalances(lm) && new Date().getDate() >= 3) yel.push(['Chưa nhập số dư tài sản – nợ cuối ' + ymLabel(lm).toLowerCase(), 'finance']);

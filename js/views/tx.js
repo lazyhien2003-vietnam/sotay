@@ -84,9 +84,9 @@ Views.tx = {
       .concat(list.slice().sort((a, b) => a.tx_date.localeCompare(b.tx_date)).map(t => { const c = catOf(t); return [dFull(t.tx_date), c.name, c.loai, c.nhom, t.description, t.amount, (byId('accounts', t.account_id) || {}).name, t.link_code, t.note]; }));
     dl('giao_dich_' + todayStr() + '.csv', new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
   },
-  form(t) {
+  form(t, preset) {
     const isNew = !t; let last = {}; try { last = JSON.parse(localStorage.getItem('sotay-last-tx') || '{}'); } catch (e) { }
-    t = t || { id: uuid(), tx_date: TxS.month === ymNow() || TxS.adv ? todayStr() : TxS.month + '-01', amount: '', category_id: last.cat || '', account_id: last.acc || '', description: '', link_code: '', note: '' };
+    t = t || Object.assign({ id: uuid(), tx_date: TxS.month === ymNow() || TxS.adv ? todayStr() : TxS.month + '-01', amount: '', category_id: last.cat || '', account_id: last.acc || '', description: '', link_code: '', note: '' }, preset || {});
     const recent = [...new Map(D.transactions.slice().sort((a, b) => b.tx_date.localeCompare(a.tx_date)).slice(0, 300).filter(x => x.description).map(x => [x.description + '|' + x.category_id, x])).values()].slice(0, 6);
     const codes = [...new Set(D.transactions.map(x => x.link_code).filter(Boolean).concat(D.loans.map(l => l.code)))].sort();
     openModal('<h3>' + (isNew ? 'Thêm giao dịch' : 'Sửa giao dịch') + '</h3>' +
@@ -100,7 +100,7 @@ Views.tx = {
       '<div class="small warn" id="fDup"></div><div class="err-t" id="fE"></div>' +
       '<div class="acts">' + (isNew ? '' : '<button class="btn danger" id="fDel">Xóa</button>') + '<span class="sp"></span><button class="btn" id="fX">Hủy</button>' + (isNew ? '<button class="btn" id="fMore">Lưu & thêm tiếp</button>' : '') + '<button class="btn primary" id="fOk">Lưu</button></div>', () => {
       const hint = () => { const v = parseMoney($('#fA').value); $('#fAH').textContent = isNaN(v) ? ($('#fA').value ? 'Chưa hiểu số tiền' : '') : '= ' + fmt(v) + ' đ'; dup(); };
-      const chint = () => { const c = byId('categories', $('#fC').value); $('#fCH').textContent = c ? [c.loai, c.nhom, c.fund_code ? 'quỹ ' + c.fund_code : '', c.note].filter(Boolean).join(' · ') : ''; dup(); };
+      const chint = () => { const c = byId('categories', $('#fC').value); const sv = savingOf(c); $('#fCH').textContent = c ? [c.loai, c.nhom, c.fund_code ? 'trừ vào quỹ dự chi ' + c.fund_code : '', sv ? (sv.kind === 'debt' && sv.pay_mode === 'direct' ? 'trả thẳng, giảm ' + ((byId('assets', sv.debt_asset_id) || {}).name || 'nợ') : 'cộng vào quỹ tích lũy ' + sv.code + ' – ' + sv.name) : '', c.note].filter(Boolean).join(' · ') : ''; dup(); };
       const dup = () => { const v = parseMoney($('#fA').value), d = $('#fD').value, c = $('#fC').value; const x = !isNaN(v) && D.transactions.find(o => o.id !== t.id && o.tx_date === d && o.category_id === c && +o.amount === v); $('#fDup').textContent = x ? '⚠ Đã có giao dịch cùng ngày, cùng hạng mục, cùng số tiền' + (x.description ? ' ("' + x.description + '")' : '') + '.' : ''; };
       $('#fA').addEventListener('input', hint); $('#fC').addEventListener('change', chint); $('#fD').addEventListener('change', dup); hint(); chint();
       $$('[data-tpl]').forEach(c => c.onclick = () => { const x = recent[+c.dataset.tpl]; $('#fC').value = x.category_id; $('#fDs').value = x.description; $('#fAc').value = x.account_id || ''; $('#fA').value = fmt(x.amount); hint(); chint(); $('#fA').focus(); $('#fA').select(); });

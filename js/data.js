@@ -99,6 +99,64 @@ function fundEventNext(e, from) {
   return Core.nextOcc(it, from, 400);
 }
 
+/* ---------------- Quỹ dự chi: tài khoản giữ tiền + chuyển hằng tháng ---------------- */
+const FUND_LINK = 'QDC';   // mã liên kết của giao dịch "chuyển tiền vào quỹ dự chi"
+function fundsCfg() { return setting('funds_cfg') || {}; }
+/** Số phải chuyển vào tài khoản quỹ mỗi tháng = tổng mức trích của các quỹ đang áp dụng */
+function fundMonthlyTransfer(ym) { return sum(D.funds.filter(f => f.active), f => fundAllocMonth(f, ym || ymNow())); }
+function fundTransferred(ym) { ym = ym || ymNow(); return sum(D.transactions.filter(t => t.tx_date.startsWith(ym) && String(t.link_code || '').trim().toUpperCase() === FUND_LINK), t => +t.amount); }
+/** Hạng mục có gắn quỹ dự chi và quỹ còn đủ tiền → không coi là vượt ngân sách tháng */
+function fundCovered(c, ym) { if (!c || !c.fund_code) return false; const f = D.funds.find(x => x.code === c.fund_code && x.active); return !!f && fundStatus(f, ym).balance >= 0; }
+
+/* ---------------- Quỹ tích lũy (để dành du học, dự phòng, trả nợ…) ----------------
+   Nạp vào  = giao dịch loại "Tích lũy" của các hạng mục gắn quỹ (categories.saving_code)
+   Lấy ra   = saving_moves: pay (trả nợ thật → giảm nợ), withdraw (rút dùng), adjust (± lãi, điều chỉnh)
+              + giao dịch chi có Mã liên kết = mã quỹ (chi thẳng từ tiền quỹ)
+   Khoản nợ "trả thẳng" (pay_mode = direct): mỗi khoản tích lũy là đã trả chủ nợ → nợ giảm ngay, quỹ không giữ tiền */
+const SAV_KIND = { fund: 'Để dành', debt: 'Trả nợ' };
+const SAV_MODE = { reserve: 'Để dành trước, trả sau', direct: 'Trả thẳng cho chủ nợ' };
+const MOVE_L = { pay: 'Trả nợ thật', withdraw: 'Rút / dùng', adjust: 'Điều chỉnh' };
+function savingCats(code) { return D.categories.filter(c => c.saving_code === code); }
+function savingOf(c) { return c && c.saving_code ? D.savings.find(s => s.code === c.saving_code) : null; }
+function savingStatus(s, asOfYm) {
+  asOfYm = asOfYm || ymNow();
+  const end = asOfYm + '-' + pad(dimYm(asOfYm)), from = String(s.opening_month || '2000-01-01').slice(0, 10), code = String(s.code || '').trim().toUpperCase();
+  const cats = new Set(savingCats(s.code).map(c => c.id));
+  const inTx = D.transactions.filter(t => cats.has(t.category_id) && t.tx_date >= from && t.tx_date <= end);
+  const usedTx = D.transactions.filter(t => !cats.has(t.category_id) && String(t.link_code || '').trim().toUpperCase() === code && t.tx_date >= from && t.tx_date <= end);
+  const mv = D.saving_moves.filter(m => m.saving_code === s.code && m.day >= from && m.day <= end);
+  const saved = sum(inTx, t => +t.amount), used = sum(usedTx, t => +t.amount);
+  const paid = sum(mv.filter(m => m.kind === 'pay'), m => +m.amount), withdrawn = sum(mv.filter(m => m.kind === 'withdraw'), m => +m.amount), adj = sum(mv.filter(m => m.kind === 'adjust'), m => +m.amount);
+  const direct = s.kind === 'debt' && s.pay_mode === 'direct';
+  const balance = (+s.opening_balance || 0) + (direct ? 0 : saved) + adj - paid - withdrawn - used;
+  const paidDebt = paid + (direct ? saved : 0);
+  const debt = s.kind === 'debt' && s.debt_opening != null ? Math.max(0, +s.debt_opening - paidDebt) : null;
+  const thisMonth = sum(inTx.filter(t => t.tx_date.startsWith(asOfYm)), t => +t.amount);
+  const nMonths = Math.max(1, (+asOfYm.slice(0, 4) - +from.slice(0, 4)) * 12 + (+asOfYm.slice(5, 7) - +from.slice(5, 7)) + 1);
+  // mục tiêu: quỹ để dành → đạt số tiền; khoản nợ → trả hết nợ
+  let pct = null, need = null, left = null;
+  const monthsLeft = s.target_date ? (+s.target_date.slice(0, 4) - +asOfYm.slice(0, 4)) * 12 + (+s.target_date.slice(5, 7) - +asOfYm.slice(5, 7)) : null;
+  if (s.kind === 'debt' && debt != null) { left = debt - (direct ? 0 : Math.max(0, balance)); pct = s.debt_opening > 0 ? 1 - left / s.debt_opening : null; }
+  else if (s.target_amount) { left = Math.max(0, +s.target_amount - balance); pct = balance / s.target_amount; }
+  if (left != null && monthsLeft != null) need = monthsLeft > 0 ? left / monthsLeft : left;
+  return { saved, used, paid, withdrawn, adj, balance, debt, paidDebt, thisMonth, avg: saved / nMonths, pct, need, left, monthsLeft, direct, inTx, usedTx, moves: mv };
+}
+/** Khoản nợ được tính tự động từ quỹ trả nợ (từ tháng bắt đầu của quỹ) */
+function debtSaving(assetId, ym) { return D.savings.find(s => s.active !== false && s.kind === 'debt' && s.debt_asset_id === assetId && s.debt_opening != null && (!ym || ym >= String(s.opening_month).slice(0, 7))) || null; }
+/** Đối chiếu: tiền các quỹ đang gửi ở mỗi tài khoản so với số dư thật ở tháng gần nhất đã nhập số dư của tài khoản đó */
+function reconcile(ymMax) {
+  ymMax = ymMax || ymNow();
+  const m = new Map(), addTo = (aid, label, fn) => { if (!aid) return; const o = m.get(aid) || { asset: byId('assets', aid), src: [] }; o.src.push([label, fn]); m.set(aid, o); };
+  D.savings.filter(s => s.active !== false && !(s.kind === 'debt' && s.pay_mode === 'direct')).forEach(s => addTo(s.asset_id, s.name, ym => savingStatus(s, ym).balance));
+  const fa = fundsCfg().asset_id; if (fa) D.funds.filter(f => f.active).forEach(f => addTo(fa, 'Quỹ dự chi ' + f.code, ym => fundStatus(f, ym).balance));
+  const rows = [...m.values()].filter(o => o.asset).map(o => {
+    const ym = D.balances.filter(b => b.asset_id === o.asset.id && b.month.slice(0, 7) <= ymMax).map(b => b.month.slice(0, 7)).sort().pop() || addMonth(ymMax, -1);
+    const parts = o.src.map(([l, fn]) => [l, fn(ym)]), expected = sum(parts, x => x[1]), actual = balanceOf(o.asset.id, ym);
+    return { asset: o.asset, ym, parts, expected, actual, diff: actual == null ? null : actual - expected };
+  });
+  return { ym: rows.length ? rows[0].ym : addMonth(ymMax, -1), rows };
+}
+
 /* ---------------- Cho vay & tạm ứng ---------------- */
 function loanStatus(l, asOf) {
   asOf = asOf || todayStr();
@@ -154,7 +212,7 @@ function netWorth(ym) {
     if (a.auto === 'gold' || a.auto === 'fx') { hv = hv || holdingsValue(end); v = a.auto === 'gold' ? hv.gold : hv.fx; }
     else if (a.auto === 'loans') v = sum(D.loans.filter(l => l.kind === 'loan' && (!l.start_date || l.start_date <= end)), l => loanStatus(l, end).remaining);
     else if (a.auto === 'advances') { const d = sum(D.loans.filter(l => l.kind === 'advance'), l => loanStatus(l, end).diff); v = a.grp === 'debt' ? Math.max(0, -d) : Math.max(0, d); }
-    else { v = balanceOf(a.id, ym); if (v == null) { missing++; v = 0; } }
+    else { const ds = a.grp === 'debt' && debtSaving(a.id, ym); if (ds) { v = savingStatus(ds, ym).debt; rows.push({ a, v, auto: 'Tự tính từ quỹ ' + ds.code }); g[a.grp] += v; continue; } v = balanceOf(a.id, ym); if (v == null) { missing++; v = 0; } }
     rows.push({ a, v }); g[a.grp] += v;
   }
   const assets = g.liquid + g.longterm + g.receivable;

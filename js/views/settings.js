@@ -101,7 +101,7 @@ Views.settings = {
     if (!navigator.onLine) return toast('Cần có mạng', 'bad');
     await Sync.now();
     try { const { data, error } = await Sync.client().functions.invoke('send-reminders', { body: { test: true } }); if (error) throw error; toast(data && data.sent ? '✔ Đã gửi ' + data.sent + ' thông báo thử – chờ vài giây' : 'Máy chủ không gửi được: ' + esc(JSON.stringify(data)), data && data.sent ? '' : 'bad', 8000); }
-    catch (e) { toast('Chưa gọi được Edge Function "send-reminders": ' + (e.message || e) + ' – xem Hướng dẫn Bước 10 và 12.', 'bad', 9000); }
+    catch (e) { toast(await fnErr(e, 'send-reminders') + ' Xem hướng dẫn Bước 10 và 12.', 'bad', 12000); }
   },
   /** Gọi sau khi mở app: làm mới đăng ký nếu trình duyệt đổi endpoint */
   async afterStart() {
@@ -135,13 +135,13 @@ Views.settings = {
     box.innerHTML = data.length ? data.map(r => '<div class="log"><span class="mute">' + new Date(r.at).toLocaleString('vi-VN') + ' · ' + esc(decodeURIComponent(r.source || '')) + '</span><br><b>' + esc(TBL_L[r.tbl] || r.tbl) + '</b> · ' + esc(r.label || '') + ' – ' + esc(describeChanges(r)) + '</div>').join('') : '<span class="mute">Không có thay đổi.</span>';
   }
 };
-const TBL_NAME = { accounts: 'Tài khoản', categories: 'Hạng mục', budgets: 'Ngân sách', funds: 'Quỹ', fund_events: 'Lịch chi quỹ', assets: 'Khoản mục TS-nợ', balances: 'Số dư tháng', loans: 'Cho vay-tạm ứng', price_codes: 'Mã giá', prices: 'Giá', holdings: 'Nắm giữ', insurance: 'Bảo hiểm', phases: 'Giai đoạn', goals: 'KPI', monthly_plans: 'Kế hoạch tháng', settings: 'Cài đặt', habits: 'Thói quen', habit_logs: 'Tick thói quen', daily_metrics: 'Chỉ số ngày', books: 'Sách', reading_logs: 'Nhật ký đọc', items: 'Việc-mốc-hành động', item_occurrences: 'Lần thực hiện', transactions: 'Giao dịch', push_subs: 'Thiết bị thông báo' };
+const TBL_NAME = { accounts: 'Tài khoản', categories: 'Hạng mục', budgets: 'Ngân sách', funds: 'Quỹ', fund_events: 'Lịch chi quỹ', savings: 'Quỹ tích lũy', saving_moves: 'Biến động quỹ tích lũy', assets: 'Khoản mục TS-nợ', balances: 'Số dư tháng', loans: 'Cho vay-tạm ứng', price_codes: 'Mã giá', prices: 'Giá', holdings: 'Nắm giữ', insurance: 'Bảo hiểm', phases: 'Giai đoạn', goals: 'KPI', monthly_plans: 'Kế hoạch tháng', settings: 'Cài đặt', habits: 'Thói quen', habit_logs: 'Tick thói quen', daily_metrics: 'Chỉ số ngày', books: 'Sách', reading_logs: 'Nhật ký đọc', items: 'Việc-mốc-hành động', item_occurrences: 'Lần thực hiện', transactions: 'Giao dịch', push_subs: 'Thiết bị thông báo' };
 /** Dịch lỗi máy chủ sang tiếng Việt */
 function viErr(m) {
   m = String(m || ''); const ck = m.match(/check constraint "([^"]+)"/);
   if (ck) return ({ transactions_amount_check: 'số tiền phải từ 0 trở lên', habits_target_check: 'mục tiêu 1–31', items_range_ok: 'ngày kết thúc trước ngày bắt đầu', budgets_valid_from_check: 'tháng hiệu lực phải là ngày 1' })[ck[1]] || 'dữ liệu không hợp lệ (' + ck[1] + ')';
   if (/row-level security/i.test(m)) return 'không có quyền ghi dòng này';
   if (/foreign key/i.test(m)) return 'mục liên quan không còn trên máy chủ';
-  if (/does not exist|relation/i.test(m)) return 'máy chủ chưa có bảng này – chạy 02_v2_mo_rong.sql';
+  if (/does not exist|relation|PGRST205|Could not find the table|column/i.test(m)) return 'máy chủ chưa có bảng/cột này – chạy file SQL nâng cấp mới nhất (07_quy_tich_luy.sql)';
   return m;
 }

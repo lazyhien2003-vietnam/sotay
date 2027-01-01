@@ -93,7 +93,13 @@ const Sync = (() => {
       let newest = cur || null;
       for (let page = 0; page < 200; page++) {
         const { data, error } = await sb.from(t).select('*').gt('updated_at', from).order('updated_at', { ascending: true }).limit(1000);
-        if (error) { if (isAuthErr(error)) st.needLogin = true; throw error; }
+        if (error) {
+          if (isAuthErr(error)) st.needLogin = true;
+          // máy chủ chưa có bảng này (chưa chạy file SQL nâng cấp) → bỏ qua bảng, không chặn các bảng khác
+          if (/PGRST205|42P01|does not exist|Could not find the table/i.test((error.code || '') + ' ' + (error.message || ''))) { st.missingTables = Object.assign(st.missingTables || {}, { [t]: true }); break; }
+          throw error;
+        }
+        if (st.missingTables) delete st.missingTables[t];
         const rows = data.filter(r => !pend.has(t + ':' + r.id));
         if (rows.length) { await DB.putMany(t, rows); changed = true; }
         if (data.length) { const last = data[data.length - 1].updated_at; if (!newest || Date.parse(last) >= Date.parse(newest)) newest = last; }

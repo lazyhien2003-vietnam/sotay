@@ -58,7 +58,7 @@ let downTarget = null;
 document.addEventListener('pointerdown', e => { downTarget = e.target; }, true);
 const backdropClick = (e, el) => e.target === el && downTarget === el;
 function openModal(html, bind, wide) {
-  const b = $('#modalBody'); b.innerHTML = html; b.classList.toggle('wide', !!wide); $('#modal').hidden = false; UI.modalDirty = false;
+  const b = $('#modalBody'); b.dataset.gen = (+b.dataset.gen || 0) + 1; b.innerHTML = html; b.classList.toggle('wide', !!wide); $('#modal').hidden = false; UI.modalDirty = false;
   bind && bind(b);
 }
 function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; UI.modalDirty = false; if (UI.stale) { UI.stale = false; App.rerender(); } }
@@ -93,6 +93,8 @@ function fieldHtml(f, v) {
     case 'textarea': inp = '<textarea class="f" id="' + id + '" rows="' + (f.rows || 3) + '" placeholder="' + esc(f.ph || '') + '">' + esc(val) + '</textarea>'; break;
     case 'lines': inp = '<textarea class="f" id="' + id + '" rows="' + (f.rows || 3) + '" placeholder="' + esc(f.ph || '') + '">' + esc(Array.isArray(val) ? val.join('\n') : val) + '</textarea>'; break;
     case 'select': inp = '<select class="f" id="' + id + '">' + (f.req ? '' : '<option value="">–</option>') + (typeof f.opts === 'function' ? f.opts() : f.opts).map(o => { const [ov, ol] = Array.isArray(o) ? o : [o, o]; return '<option value="' + esc(ov) + '"' + (String(ov) === String(val) ? ' selected' : '') + '>' + esc(ol) + '</option>'; }).join('') + '</select>'; break;
+    case 'checks': { const sel = new Set(Array.isArray(val) ? val : []); const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
+      return lab + '<div class="checks" id="' + id + '">' + (opts.length ? opts.map(o => { const [ov, ol, sub] = Array.isArray(o) ? o : [o, o]; return '<label class="ck-row"><input type="checkbox" value="' + esc(ov) + '"' + (sel.has(ov) ? ' checked' : '') + '> <span>' + esc(ol) + (sub ? ' <span class="small mute">' + esc(sub) + '</span>' : '') + '</span></label>'; }).join('') : '<div class="small mute">' + esc(f.none || 'Chưa có mục nào') + '</div>') + '</div>' + (f.help ? '<div class="small mute">' + esc(f.help) + '</div>' : ''); }
     case 'check': return '<label class="ck-row"><input type="checkbox" id="' + id + '"' + (val ? ' checked' : '') + '> ' + esc(f.label) + '</label>' + (f.help ? '<div class="small mute">' + esc(f.help) + '</div>' : '');
     case 'money': inp = '<input class="f" id="' + id + '" inputmode="decimal" autocomplete="off" value="' + (val === '' ? '' : esc(fmt(val))) + '" placeholder="' + esc(f.ph || '65k · 1,5tr') + '"><div class="small mute" data-mh="' + id + '"></div>'; break;
     case 'date': inp = '<input class="f" id="' + id + '" type="date" value="' + esc(val) + '">'; break;
@@ -105,6 +107,7 @@ function fieldHtml(f, v) {
 }
 function readField(f) {
   const el = $('#ff_' + f.k); if (!el) return undefined;
+  if (f.type === 'checks') return $$('input[type=checkbox]', el).filter(x => x.checked).map(x => x.value);
   const v = el.type === 'checkbox' ? el.checked : el.value.trim();
   if (f.type === 'money') return v === '' ? null : parseMoney(v);
   if (f.type === 'number') return v === '' ? null : parseFloat(v.replace(',', '.'));
@@ -128,7 +131,8 @@ function formModal(o) {
   html += (o.extra || '') + '<div class="err-t" id="fmE"></div><div class="acts">' + (o.onDelete ? '<button class="btn danger" id="fmDel">' + esc(o.delLabel || 'Xóa') + '</button>' : '') + (o.buttons || '') + '<span class="sp"></span><button class="btn" id="fmX">Hủy</button><button class="btn primary" id="fmOk">' + esc(o.okLabel || 'Lưu') + '</button></div>';
   openModal(html, body => {
     const vals = () => { const r = {}; o.fields.forEach(f => { const v = readField(f); if (v !== undefined) r[f.k] = v; }); return r; };
-    const refresh = () => { const v = vals(); o.fields.forEach(f => { if (f.show) $('[data-fk="' + f.k + '"]', body).hidden = !f.show(v); }); $$('[data-mh]', body).forEach(h => { const x = parseMoney($('#' + h.dataset.mh).value); h.textContent = isNaN(x) ? ($('#' + h.dataset.mh).value ? 'Chưa hiểu số tiền' : '') : '= ' + fmt(x) + ' đ'; }); o.onChange && o.onChange(v, body); };
+    const gen = body.dataset.gen;   // trình nghe cũ của cửa sổ trước không chạy khi đã mở cửa sổ khác
+    const refresh = () => { if (body.dataset.gen !== gen) return; const v = vals(); o.fields.forEach(f => { if (f.show) $('[data-fk="' + f.k + '"]', body).hidden = !f.show(v); }); $$('[data-mh]', body).forEach(h => { const x = parseMoney($('#' + h.dataset.mh).value); h.textContent = isNaN(x) ? ($('#' + h.dataset.mh).value ? 'Chưa hiểu số tiền' : '') : '= ' + fmt(x) + ' đ'; }); o.onChange && o.onChange(v, body); };
     body.addEventListener('input', refresh); body.addEventListener('change', refresh); refresh();
     $('#fmX').onclick = closeModal;
     $('#fmOk').onclick = async () => {
@@ -196,4 +200,16 @@ function chartDonut(parts, o) {
     else g += '<path d="M' + cx + ' ' + cy + ' L' + (cx + r * Math.cos(a)) + ' ' + (cy + r * Math.sin(a)) + ' A' + r + ' ' + r + ' 0 ' + big + ' 1 ' + (cx + r * Math.cos(a2)) + ' ' + (cy + r * Math.sin(a2)) + 'Z" fill="' + (p.color || CHART_COLORS[k % 6]) + '"><title>' + esc(p.label + ': ' + fmt(p.value)) + '</title></path>'; a = a2; });
   g += '<circle cx="100" cy="100" r="50" fill="var(--card)"/><text x="100" y="96" text-anchor="middle" class="axis">' + esc(o.center || 'Tổng') + '</text><text x="100" y="116" text-anchor="middle" class="big">' + fmtS(tot) + '</text>';
   return '<div class="donut"><svg viewBox="0 0 200 200">' + g + '</svg><div class="legend v">' + parts.map((p, k) => '<span><i style="background:' + (p.color || CHART_COLORS[k % 6]) + '"></i>' + esc(p.label) + ' <b>' + Math.round(p.value / tot * 100) + '%</b></span>').join('') + '</div></div>';
+}
+
+/** Giải thích lỗi khi gọi Edge Function (mã trạng thái + lời máy chủ) */
+async function fnErr(e, name) {
+  const res = e && e.context;
+  let st = res && res.status, body = '';
+  try { if (res && typeof res.text === 'function') body = (await res.clone().text()).slice(0, 300); } catch (x) { }
+  try { const j = JSON.parse(body); body = j.error || j.message || j.msg || body; } catch (x) { }
+  if (st === 404) return 'Chưa có Edge Function tên "' + name + '" (mã 404). Kiểm tra tên function trên Supabase phải đúng "' + name + '".';
+  if (st === 401 || st === 403) return 'Máy chủ từ chối (mã ' + st + (body ? ': ' + body : '') + '). Thường do chưa tắt "Verify JWT" của function "' + name + '".';
+  if (st) return 'Function "' + name + '" báo lỗi (mã ' + st + ')' + (body ? ': ' + body : '') + '.';
+  return 'Không kết nối được tới function "' + name + '" (' + (e && e.message || e) + ').';
 }

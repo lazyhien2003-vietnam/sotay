@@ -8,7 +8,8 @@ const FIN = [
   ['cats', 'Hạng mục thu – chi', 'Loại, nhóm, quỹ dự chi, thói quen cần giảm'],
   ['accounts', 'Tài khoản / ví', 'Ngân hàng, thẻ tín dụng, tiền mặt'],
   ['networth', 'Tài sản – nợ', 'Số dư cuối tháng, tài sản ròng, thay đổi theo tháng'],
-  ['funds', 'Quỹ dự chi', 'San đều khoản chi lớn: trích mỗi tháng, đã chi, số dư, khoản sắp tới'],
+  ['funds', 'Quỹ dự chi', 'San đều khoản chi lớn: tài khoản giữ tiền, chuyển hằng tháng, số dư từng quỹ'],
+  ['savings', 'Quỹ tích lũy', 'Để dành du học, dự phòng, trả nợ: đang có, mục tiêu, nợ còn lại'],
   ['loans', 'Cho vay', 'Gốc, đã thu (từ giao dịch cùng mã), còn phải thu, quá hạn'],
   ['advances', 'Tạm ứng công tác', 'Tạm ứng, chi thực tế, công ty thanh toán, chênh lệch'],
   ['fx', 'Vàng & ngoại tệ', 'Bảng giá, tự cập nhật giá, sổ nắm giữ, lãi/lỗ'],
@@ -26,7 +27,7 @@ Views.finance = {
     if (!s) {
       const nw = hasBalances(FnS.nwMonth) ? netWorth(FnS.nwMonth) : null;
       const loans = D.loans.filter(l => l.kind === 'loan'), rem = sum(loans, l => loanStatus(l).remaining), fundsBal = sum(D.funds.filter(f => f.active), f => fundStatus(f).balance), hv = holdingsValue();
-      $('#view').innerHTML = '<div class="kpis">' + kpi('Tài sản ròng ' + (nw ? ymLabel(FnS.nwMonth).toLowerCase() : ''), nw ? fmtS(nw.net) : '–') + kpi('Quỹ dự chi hiện có', fmtS(fundsBal), fundsBal < 0 ? 'bad' : '') + kpi('Cho vay còn phải thu', fmtS(rem)) + kpi('Vàng + ngoại tệ', fmtS(hv.gold + hv.fx)) + '</div>' +
+      $('#view').innerHTML = '<div class="kpis">' + kpi('Tài sản ròng ' + (nw ? ymLabel(FnS.nwMonth).toLowerCase() : ''), nw ? fmtS(nw.net) : '–') + kpi('Quỹ dự chi hiện có', fmtS(fundsBal), fundsBal < 0 ? 'bad' : '') + kpi('Quỹ tích lũy đang có', fmtS(sum(D.savings.filter(x => x.active !== false), x => Math.max(0, savingStatus(x).balance)))) + kpi('Cho vay còn phải thu', fmtS(rem)) + kpi('Vàng + ngoại tệ', fmtS(hv.gold + hv.fx)) + '</div>' +
         FIN.map(([k, l, d]) => '<div class="card link" data-sub="' + k + '"><div class="row"><div class="grow"><b>' + l + '</b><div class="small mute">' + d + '</div></div><span class="mute">›</span></div></div>').join('');
       $$('[data-sub]').forEach(c => c.onclick = () => { FnS.sub = c.dataset.sub; window.scrollTo(0, 0); this.render(true); });
       $('#backBtn').hidden = false; $('#backBtn').onclick = () => App.go('more');
@@ -112,12 +113,12 @@ Views.finance = {
   networth() {
     const ym = FnS.nwMonth, nw = netWorth(ym), prev = netWorth(addMonth(ym, -1)), has = hasBalances(ym), hasPrev = hasBalances(addMonth(ym, -1));
     const months = [...new Set(D.balances.map(b => b.month.slice(0, 7)))].sort().slice(-12);
-    let h = monthNav(ym) + '<p class="small mute">Số dư <b>cuối tháng</b>. Dòng "tự tính" lấy từ sổ nắm giữ vàng – ngoại tệ, cho vay, tạm ứng.</p>' +
+    let h = monthNav(ym) + '<p class="small mute">Nhập số dư <b>thật</b> cuối tháng (theo ngân hàng, sao kê). Dòng "tự tính" lấy từ sổ vàng – ngoại tệ, cho vay, tạm ứng và quỹ trả nợ (nợ chỉ giảm khi ghi "Trả nợ thật").</p>' +
       '<div class="kpis">' + kpi('Tổng tài sản', fmtS(nw.assets)) + kpi('Tổng nợ', fmtS(nw.debt), 'bad') + kpi('Tài sản ròng', fmtS(nw.net), 'good') + kpi('Thay đổi so tháng trước', hasPrev ? (nw.net - prev.net >= 0 ? '+' : '') + fmtS(nw.net - prev.net) : '–', nw.net - prev.net < 0 ? 'bad' : 'good') + '</div>' +
       (!has ? '<div class="card alert yel">Chưa nhập số dư ' + ymLabel(ym).toLowerCase() + '. ' + (hasPrev ? '<button class="btn sm" id="nwCopy">Chép số dư tháng trước</button>' : '') + '</div>' : '');
     ['liquid', 'longterm', 'receivable', 'debt'].forEach(g => {
       const rows = nw.rows.filter(r => r.a.grp === g); if (!rows.length) return;
-      h += '<div class="card"><h2>' + GRP_L[g] + ' <span class="sp"></span><b class="' + (g === 'debt' ? 'bad' : '') + '">' + fmt(nw.g[g]) + '</b></h2>' + rows.map(({ a, v }) => '<div class="list-i"><div class="m link" data-as="' + a.id + '">' + esc(a.name) + '<div class="small mute">' + esc(a.auto ? 'tự tính' : (a.note || '')) + '</div></div>' + (a.auto ? '<b>' + fmt(v) + '</b>' : '<input class="f nwin" inputmode="decimal" data-bal="' + a.id + '" value="' + (balanceOf(a.id, ym) == null ? '' : fmt(balanceOf(a.id, ym))) + '" placeholder="' + (balanceOf(a.id, addMonth(ym, -1)) != null ? fmt(balanceOf(a.id, addMonth(ym, -1))) : '') + '">') + '</div>').join('') + '</div>';
+      h += '<div class="card"><h2>' + GRP_L[g] + ' <span class="sp"></span><b class="' + (g === 'debt' ? 'bad' : '') + '">' + fmt(nw.g[g]) + '</b></h2>' + rows.map(({ a, v, auto }) => '<div class="list-i"><div class="m link" data-as="' + a.id + '">' + esc(a.name) + '<div class="small mute">' + esc(auto || (a.auto ? 'tự tính' : (a.note || ''))) + '</div></div>' + (a.auto || auto ? '<b>' + fmt(v) + '</b>' : '<input class="f nwin" inputmode="decimal" data-bal="' + a.id + '" value="' + (balanceOf(a.id, ym) == null ? '' : fmt(balanceOf(a.id, ym))) + '" placeholder="' + (balanceOf(a.id, addMonth(ym, -1)) != null ? fmt(balanceOf(a.id, addMonth(ym, -1))) : '') + '">') + '</div>').join('') + '</div>';
     });
     h += '<div class="row" style="gap:8px"><button class="btn primary grow" id="nwSave">Lưu số dư ' + ymLabel(ym).toLowerCase() + '</button><button class="btn" id="nwAdd">+ Khoản mục</button></div>';
     if (months.length > 1) { const vals = months.map(m => netWorth(m)); h += '<div class="card" style="margin-top:12px"><h2>Tài sản ròng theo tháng</h2>' + chartLine(months.map(m => m.slice(5) + '/' + m.slice(2, 4)), [{ name: 'Tài sản ròng', values: vals.map(x => x.net) }, { name: 'Tổng nợ', values: vals.map(x => x.debt), color: 'var(--bad)' }]) + '</div>'; }
@@ -125,7 +126,7 @@ Views.finance = {
     bindMonth(k => { FnS.nwMonth = addMonth(FnS.nwMonth, k); this.render(false); });
     $$('[data-bal]').forEach(i => i.addEventListener('input', () => { i.classList.add('dirty'); }));
     $('#nwSave').onclick = async () => { let n = 0, bad = 0; for (const i of $$('[data-bal]')) { if (!i.classList.contains('dirty')) continue; const v = i.value.trim() === '' ? null : parseMoney(i.value); if (v !== null && isNaN(v)) { bad++; i.classList.add('err'); continue; } const id = i.dataset.bal + ':' + ym; if (v === null) { const o = byId('balances', id); if (o) await remove('balances', o); } else await save('balances', { id, asset_id: i.dataset.bal, month: ym + '-01', amount: v }); n++; } if (bad) return toast(bad + ' ô chưa đúng số', 'bad'); toast(n ? '✔ Đã lưu ' + n + ' số dư' : 'Không có thay đổi'); this.render(false); };
-    if ($('#nwCopy')) $('#nwCopy').onclick = async () => { const pm = addMonth(ym, -1); for (const a of D.assets.filter(x => !x.auto)) { const v = balanceOf(a.id, pm); if (v != null) await save('balances', { id: a.id + ':' + ym, asset_id: a.id, month: ym + '-01', amount: v }); } this.render(false); toast('Đã chép – sửa các số đã thay đổi rồi Lưu'); };
+    if ($('#nwCopy')) $('#nwCopy').onclick = async () => { const pm = addMonth(ym, -1); for (const a of D.assets.filter(x => !x.auto && !debtSaving(x.id, ym))) { const v = balanceOf(a.id, pm); if (v != null) await save('balances', { id: a.id + ':' + ym, asset_id: a.id, month: ym + '-01', amount: v }); } this.render(false); toast('Đã chép – sửa các số đã thay đổi rồi Lưu'); };
     $('#nwAdd').onclick = () => this.assetForm(null);
     $$('[data-as]').forEach(e => e.onclick = () => this.assetForm(byId('assets', e.dataset.as)));
   },
@@ -139,26 +140,157 @@ Views.finance = {
   /* ---------- Quỹ dự chi ---------- */
   funds() {
     const fs = D.funds, st = fs.map(f => ({ f, s: fundStatus(f) })), act = st.filter(x => x.f.active);
-    let h = '<div class="kpis">' + kpi('Trích mỗi tháng', fmtS(sum(act, x => x.s.monthly))) + kpi('Ngân sách năm', fmtS(sum(act, x => x.s.annual))) + kpi('Đã chi lũy kế', fmtS(sum(act, x => x.s.spent))) + kpi('Số dư hiện tại', fmtS(sum(act, x => x.s.balance)), sum(act, x => x.s.balance) < 0 ? 'bad' : 'good') + '</div>' +
-      '<p class="small mute">Trích mỗi tháng = tổng ngân sách (theo kỳ) của các hạng mục gắn mã quỹ, hoặc ngân sách năm ghi đè ÷ 12. Đã chi = giao dịch của các hạng mục đó từ tháng bắt đầu quỹ.</p>';
+    const cfg = fundsCfg(), ym = ymNow(), need = fundMonthlyTransfer(ym), done = fundTransferred(ym), totalBal = sum(act, x => x.s.balance);
+    const rc = cfg.asset_id ? reconcile().rows.find(r => r.asset.id === cfg.asset_id) : null;
+    const liquid = D.assets.filter(a => !a.auto && a.grp === 'liquid');
+    let h = '<div class="kpis">' + kpi('Trích mỗi tháng', fmtS(sum(act, x => x.s.monthly))) + kpi('Ngân sách năm', fmtS(sum(act, x => x.s.annual))) + kpi('Đã chi lũy kế', fmtS(sum(act, x => x.s.spent))) + kpi('Số dư các quỹ', fmtS(totalBal), totalBal < 0 ? 'bad' : 'good') + '</div>' +
+      '<div class="card"><h2>Tài khoản giữ tiền quỹ</h2><p class="small mute">Để tiền quỹ nằm riêng một chỗ: mỗi tháng chuyển đủ mức trích vào tài khoản này (ghi "Chuyển nội bộ"), khoản chi lớn thì trả từ tài khoản này và ghi chi đúng hạng mục.</p>' +
+      '<select class="f" id="fAcc"><option value="">– Chưa chọn (quỹ chỉ tính trên sổ) –</option>' + liquid.map(a => '<option value="' + a.id + '"' + (a.id === cfg.asset_id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select>' +
+      (cfg.asset_id ? '<div class="list-i"><div class="m">Chuyển tháng ' + ym.slice(5) + '/' + ym.slice(0, 4) + '<div class="small mute">Cần chuyển ' + fmt(need) + ' đ · đã ghi ' + fmt(done) + ' đ (giao dịch có mã liên kết ' + FUND_LINK + ')</div></div>' +
+          (done >= need - 1000 ? '<b class="good">✔ Đủ</b>' : '<button class="btn sm primary" id="fXfer">Ghi chuyển ' + fmtS(need - done) + '</button>') + '</div>' +
+        (rc ? '<div class="list-i"><div class="m">Đối chiếu cuối ' + rc.ym.slice(5) + '/' + rc.ym.slice(0, 4) + '<div class="small mute">Tổng các quỹ ' + fmt(rc.expected) + ' · số dư tài khoản ' + (rc.actual == null ? 'chưa nhập' : fmt(rc.actual)) + '</div></div>' +
+          (rc.diff == null ? '' : '<b class="' + (rc.diff < -1000 ? 'bad' : 'good') + '">' + (rc.diff < -1000 ? 'Thiếu ' + fmt(-rc.diff) : rc.diff > 1000 ? 'Dư ' + fmt(rc.diff) : '✔ Khớp') + '</b>') + '</div>' : '') : '') + '</div>';
     h += st.map(({ f, s }) => '<div class="card link" data-f="' + f.id + '"><div class="row"><b class="grow">' + esc(f.code + ' – ' + f.name) + (f.active ? '' : ' <span class="mute small">(không áp dụng)</span>') + '</b><b class="' + (s.balance < 0 ? 'bad' : 'good') + '">' + fmt(s.balance) + '</b></div>' +
-      '<div class="small mute">' + s.nCats + ' hạng mục · trích ' + fmt(s.monthly) + '/tháng · đã trích ' + fmtS(s.alloc) + ' · đã chi ' + fmtS(s.spent) + ' · từ ' + (f.opening_month || '').slice(5, 7) + '/' + (f.opening_month || '').slice(0, 4) + '</div>' +
-      (s.next ? '<div class="small ' + (s.next.e.amount > s.balance ? 'warn' : '') + '">Khoản tới: ' + esc(s.next.e.title) + ' – ' + dFull(s.next.next) + (s.next.e.amount ? ' · ' + fmt(s.next.e.amount) + ' đ' : '') + '</div>' : '') + '</div>').join('') +
-      '<button class="btn block primary" id="fAdd">+ Thêm quỹ</button>' +
-      '<div class="card" style="margin-top:12px"><div class="row"><h2 class="grow">Lịch các khoản chi lớn</h2><button class="btn sm" id="feAdd">+ Thêm</button></div>' + (D.fund_events.length ? D.fund_events.map(e => ({ e, n: fundEventNext(e, todayStr()) })).sort((a, b) => (a.n || '9').localeCompare(b.n || '9')).map(({ e, n }) => '<div class="list-i link" data-fe="' + e.id + '"><div class="m">' + esc(e.fund_code + ' · ' + e.title) + '<div class="small mute">' + ({ yearly: 'Hằng năm', monthly: 'Hằng tháng', once: 'Một lần' })[e.repeat] + (n ? ' · lần tới ' + dFull(n) + ' (còn ' + Core.diffDays(todayStr(), n) + ' ngày)' : ' · đã qua') + '</div></div><b>' + (e.amount ? fmtS(e.amount) : '') + '</b></div>').join('') : empty('Chưa có.')) + '</div>';
+      '<div class="small mute">' + esc(D.categories.filter(c => c.fund_code === f.code).map(c => c.name).join(', ') || 'chưa gắn hạng mục') + '</div>' +
+      '<div class="small mute">trích ' + fmt(s.monthly) + '/tháng · đã trích ' + fmtS(s.alloc) + ' · đã chi ' + fmtS(s.spent) + ' · từ ' + (f.opening_month || '').slice(5, 7) + '/' + (f.opening_month || '').slice(0, 4) + '</div>' +
+      (s.next ? '<div class="small ' + (s.next.e.amount > s.balance ? 'warn' : '') + '">Khoản tới: ' + esc(s.next.e.title) + ' – ' + dFull(s.next.next) + (s.next.e.amount ? ' · ' + fmt(s.next.e.amount) + ' đ' + (s.next.e.amount > s.balance ? ' (quỹ chưa đủ)' : '') : '') + '</div>' : '') + '</div>').join('') +
+      '<button class="btn block primary" id="fAdd">+ Thêm quỹ dự chi</button>' +
+      '<div class="card" style="margin-top:12px"><div class="row"><h2 class="grow">Lịch các khoản chi lớn</h2><button class="btn sm" id="feAdd">+ Thêm</button></div>' + (D.fund_events.length ? D.fund_events.map(e => ({ e, n: fundEventNext(e, todayStr()) })).sort((a, b) => (a.n || '9').localeCompare(b.n || '9')).map(({ e, n }) => '<div class="list-i link" data-fe="' + e.id + '"><div class="m">' + esc(e.fund_code + ' · ' + e.title) + '<div class="small mute">' + ({ yearly: 'Hằng năm', monthly: 'Hằng tháng', once: 'Một lần' })[e.repeat] + (n ? ' · lần tới ' + dFull(n) : ' · đã qua') + '</div></div><b>' + (e.amount ? fmtS(e.amount) : '') + '</b></div>').join('') : empty('Chưa có khoản nào.')) + '</div>' +
+      '<details class="card"><summary><b>Cách dùng quỹ dự chi</b></summary><div class="small">' +
+        '<p>1. Mỗi quỹ gắn với các hạng mục chi lớn, không đều (khám định kỳ, bảo hiểm, học phí…). Mức trích mỗi tháng = ngân sách tháng của các hạng mục đó.</p>' +
+        '<p>2. Đầu tháng chuyển đủ tổng mức trích sang tài khoản quỹ, bấm "Ghi chuyển" để app ghi giao dịch Chuyển nội bộ (không tính là chi).</p>' +
+        '<p>3. Khi chi: ghi giao dịch chi bình thường, đúng hạng mục, tài khoản là tài khoản quỹ. Số dư quỹ tự giảm.</p>' +
+        '<p>4. Cuối tháng nhập số dư thật của tài khoản quỹ ở Tài sản – nợ; app đối chiếu với tổng các quỹ.</p>' +
+        '<p>Tháng có khoản chi lớn, hạng mục gắn quỹ không bị báo vượt ngân sách tháng khi quỹ còn đủ tiền.</p></div></details>';
     $('#view').innerHTML = h;
+    $('#fAcc').onchange = async e => { await saveSetting('funds_cfg', Object.assign({}, fundsCfg(), { asset_id: e.target.value || null })); this.render(false); };
+    if ($('#fXfer')) $('#fXfer').onclick = async () => {
+      let cat = D.categories.find(c => c.loai === 'Chuyển nội bộ' && /quỹ dự chi/i.test(c.name)) || D.categories.find(c => c.loai === 'Chuyển nội bộ' && /giữa các tài khoản|chuyển khoản|chuyển tiền/i.test(c.name));
+      if (!cat) { cat = { id: uuid(), name: 'Chuyển giữa các tài khoản', loai: 'Chuyển nội bộ', nhom: 'Chuyển nội bộ', habit_cost: false, note: 'Chuyển tiền giữa các tài khoản của mình – không tính thu, chi', sort: D.categories.length }; await save('categories', cat); }
+      Views.tx.form(null, { amount: need - done, category_id: cat.id, description: 'Chuyển vào quỹ dự chi tháng ' + ym.slice(5) + '/' + ym.slice(0, 4), link_code: FUND_LINK, tx_date: todayStr() });
+    };
     $$('[data-f]').forEach(e => e.onclick = () => this.fundForm(byId('funds', e.dataset.f)));
     $$('[data-fe]').forEach(e => e.onclick = () => this.feForm(byId('fund_events', e.dataset.fe)));
     $('#fAdd').onclick = () => this.fundForm(null); $('#feAdd').onclick = () => this.feForm(null);
   },
   fundForm(f) {
-    const isNew = !f; f = f || { id: uuid(), code: 'Q' + (D.funds.length + 1), active: true, opening_balance: 0, opening_month: ymNow() + '-01', sort: D.funds.length };
-    const cats = D.categories.filter(c => c.fund_code === f.code).map(c => c.name);
-    formModal({ title: isNew ? 'Thêm quỹ' : 'Quỹ ' + f.code, row: f, intro: cats.length ? 'Hạng mục gắn quỹ: ' + esc(cats.join(', ')) : 'Gắn hạng mục vào quỹ ở "Hạng mục thu – chi".',
+    const isNew = !f; f = f || { id: uuid(), code: 'Q' + (Math.max(0, ...D.funds.map(x => parseInt(String(x.code).replace(/\D/g, ''), 10) || 0)) + 1), active: true, opening_balance: 0, opening_month: ymNow() + '-01', sort: D.funds.length };
+    const chi = D.categories.filter(c => c.loai === 'Chi').sort((a, b) => (a.nhom || '').localeCompare(b.nhom || '') || a.name.localeCompare(b.name));
+    const row = Object.assign({}, f, { cats: chi.filter(c => c.fund_code && c.fund_code === f.code).map(c => c.id) });
+    formModal({ title: isNew ? 'Thêm quỹ dự chi' : 'Quỹ ' + f.code, row, wide: true,
       fields: [{ k: 'code', label: 'Mã', req: true, half: true }, { k: 'active', label: 'Áp dụng', type: 'check', half: true }, { k: 'name', label: 'Tên quỹ', req: true },
+        { k: 'cats', label: 'Hạng mục chi gắn vào quỹ', type: 'checks', opts: () => chi.map(c => [c.id, c.name, [c.nhom, c.fund_code && c.fund_code !== f.code ? 'đang ở quỹ ' + c.fund_code : '', budgetOf(c.id, ymNow()) ? fmtS(budgetOf(c.id, ymNow())) + '/tháng' : ''].filter(Boolean).join(' · ')]), help: 'Chọn hạng mục đang ở quỹ khác sẽ chuyển sang quỹ này. Mức trích = ngân sách tháng của các hạng mục đã chọn.' },
+        { k: 'new_cat', label: 'Thêm hạng mục chi mới vào quỹ (tùy chọn)', ph: 'Ví dụ: Sửa chữa nhà cửa' }, { k: 'new_nhom', label: 'Nhóm của hạng mục mới', half: true, list: () => [...new Set(D.categories.map(c => c.nhom).filter(Boolean))] }, { k: 'new_bud', label: 'Ngân sách/tháng', type: 'money', half: true },
         { k: 'annual_override', label: 'Ghi đè ngân sách năm', type: 'money', help: 'Để trống = tự tính từ ngân sách các hạng mục' }, { k: 'opening_balance', label: 'Số dư đầu kỳ', type: 'money', half: true }, { k: 'opening_month', label: 'Từ tháng', type: 'month', half: true }, { k: 'note', label: 'Ghi chú' }],
-      onDelete: isNew ? null : async () => { await remove('funds', f); this.render(false); },
-      onSave: async v => { if (D.funds.some(x => x.id !== f.id && x.code === v.code)) return 'Mã quỹ đã có.'; await save('funds', Object.assign({}, f, v, { active: !!v.active, opening_balance: v.opening_balance || 0 })); this.render(false); } });
+      onDelete: isNew ? null : async () => { for (const c of D.categories.filter(c => c.fund_code === f.code)) await save('categories', Object.assign({}, c, { fund_code: null })); await remove('funds', f); this.render(false); },
+      delAsk: 'Xóa quỹ này? Các hạng mục đang gắn sẽ được bỏ gắn (giao dịch giữ nguyên).',
+      onSave: async v => {
+        if (D.funds.some(x => x.id !== f.id && x.code === v.code)) return 'Mã quỹ đã có.';
+        if (v.new_cat && D.categories.some(c => fold(c.name) === fold(v.new_cat))) return 'Đã có hạng mục tên "' + v.new_cat + '" – tích chọn trong danh sách.';
+        const { cats, new_cat, new_nhom, new_bud } = v; ['cats', 'new_cat', 'new_nhom', 'new_bud'].forEach(k => delete v[k]);
+        await save('funds', Object.assign({}, f, v, { active: !!v.active, opening_balance: v.opening_balance || 0 }));
+        const sel = new Set(cats || []);
+        for (const c of D.categories) { const want = sel.has(c.id); if (want && c.fund_code !== v.code) await save('categories', Object.assign({}, c, { fund_code: v.code })); else if (!want && (c.fund_code === v.code || c.fund_code === f.code)) await save('categories', Object.assign({}, c, { fund_code: null })); }
+        if (new_cat) { const c = { id: uuid(), name: new_cat, loai: 'Chi', nhom: new_nhom || 'Khác', fund_code: v.code, habit_cost: false, sort: D.categories.length }; await save('categories', c);
+          if (new_bud) await save('budgets', { id: uuid(), category_id: c.id, amount: new_bud, valid_from: ymNow() + '-01', note: 'Tạo cùng quỹ ' + v.code }); }
+        this.render(false);
+      } });
+  },
+  /* ---------- Quỹ tích lũy ---------- */
+  savings() {
+    const ss = D.savings.slice().sort((a, b) => (a.active === false) - (b.active === false) || (a.sort || 0) - (b.sort || 0)), st = ss.map(s => ({ s, t: savingStatus(s) }));
+    const act = st.filter(x => x.s.active !== false), keep = act.filter(x => !x.t.direct), debts = act.filter(x => x.t.debt != null);
+    const rc = reconcile();
+    let h = '<div class="kpis">' + kpi('Đang để dành', fmtS(sum(keep, x => x.t.balance)), 'good') + kpi('Đã trích tháng này', fmtS(sum(act, x => x.t.thisMonth))) + kpi('Nợ còn lại', debts.length ? fmtS(sum(debts, x => x.t.debt)) : '–', 'bad') + kpi('Số quỹ', act.length) + '</div>';
+    if (rc.rows.length) h += '<div class="card"><h2>Đối chiếu với tài khoản thật</h2>' + rc.rows.map(r => '<div class="list-i"><div class="m">' + esc(r.asset.name) + ' <span class="small mute">· cuối ' + r.ym.slice(5) + '/' + r.ym.slice(0, 4) + '</span>' + '<div class="small mute">' + r.parts.map(([l, v]) => esc(l) + ' ' + fmtS(v)).join(' · ') + '</div><div class="small mute">Tổng các quỹ ' + fmt(r.expected) + ' · số dư thật ' + (r.actual == null ? 'chưa nhập' : fmt(r.actual)) + '</div></div>' + (r.diff == null ? '' : '<b class="' + (r.diff < -1000 ? 'bad' : 'good') + '">' + (r.diff < -1000 ? 'Thiếu ' + fmtS(-r.diff) : r.diff > 1000 ? 'Dư ' + fmtS(r.diff) : '✔ Khớp') + '</b>') + '</div>').join('') + '<div class="small mute">"Dư" là bình thường nếu tài khoản còn tiền khác ngoài các quỹ. "Thiếu" nghĩa là đã dùng tiền quỹ hoặc quên chuyển.</div></div>';
+    h += st.map(({ s, t }) => {
+      const cats = savingCats(s.code).map(c => c.name).join(', ');
+      const where = s.asset_id ? (byId('assets', s.asset_id) || {}).name : '';
+      const debtA = s.debt_asset_id ? (byId('assets', s.debt_asset_id) || {}).name : '';
+      return '<div class="card"><div class="row"><b class="grow link" data-sv="' + s.id + '">' + esc(s.name) + ' <span class="pill">' + esc(s.code) + '</span>' + (s.active === false ? ' <span class="mute small">(ngừng)</span>' : '') + '</b>' +
+        (t.direct ? '<b class="bad">' + (t.debt != null ? 'Nợ ' + fmt(t.debt) : '') + '</b>' : '<b class="' + (t.balance < 0 ? 'bad' : 'good') + '">' + fmt(t.balance) + '</b>') + '</div>' +
+        '<div class="small mute">' + [SAV_KIND[s.kind] + (s.kind === 'debt' ? ' · ' + SAV_MODE[s.pay_mode || 'reserve'].toLowerCase() : ''), cats ? 'nạp bằng: ' + cats : 'chưa gắn hạng mục Tích lũy', where ? 'tiền để ở ' + where : ''].filter(Boolean).map(esc).join(' · ') + '</div>' +
+        (t.debt != null ? '<div class="small">' + esc(debtA || 'Khoản nợ') + ': còn <b class="bad">' + fmt(t.debt) + '</b> / ' + fmt(s.debt_opening) + ' · đã trả thật ' + fmt(t.paidDebt) + (t.direct ? '' : ' · đang để dành ' + fmt(t.balance)) + '</div>' : '') +
+        (t.pct != null ? bar(Math.max(0, t.pct), t.pct >= 1 ? 'good' : '') + '<div class="small mute">' + (s.kind === 'debt' ? 'Đã lo được ' : 'Đạt ') + Math.round(Math.max(0, t.pct) * 100) + '%' + (s.target_amount && s.kind !== 'debt' ? ' mục tiêu ' + fmtS(s.target_amount) : '') + (s.target_date ? ' · hạn ' + s.target_date.slice(5, 7) + '/' + s.target_date.slice(0, 4) + (t.need != null ? ' · cần ' + fmtS(t.need) + '/tháng' : '') : '') + '</div>' : '') +
+        '<div class="small mute">Tháng này ' + fmt(t.thisMonth) + ' · trung bình ' + fmtS(t.avg) + '/tháng · từ ' + String(s.opening_month).slice(5, 7) + '/' + String(s.opening_month).slice(0, 4) + '</div>' +
+        '<div class="acts" style="margin-top:6px">' + (s.kind === 'debt' && !t.direct ? '<button class="btn sm primary" data-mv="pay" data-code="' + esc(s.code) + '">Trả nợ thật</button>' : '') + (t.direct ? '' : '<button class="btn sm" data-mv="withdraw" data-code="' + esc(s.code) + '">Rút / dùng</button>') + '<button class="btn sm" data-mv="adjust" data-code="' + esc(s.code) + '">Điều chỉnh</button><button class="btn sm ghost" data-hist="' + esc(s.code) + '">Lịch sử</button></div></div>';
+    }).join('') + '<button class="btn block primary" id="svAdd">+ Thêm quỹ tích lũy</button>' +
+      '<details class="card"><summary><b>Cách dùng quỹ tích lũy</b></summary><div class="small">' +
+        '<p>1. Khi trích tiền để dành: ghi giao dịch loại Tích lũy với hạng mục của quỹ (ví dụ "Quỹ du học Thùy Vy"). Số dư quỹ tự cộng.</p>' +
+        '<p>2. Khoản nợ "để dành trước, trả sau" (Ms.Lan): khoản tích lũy chỉ cộng vào quỹ, <b>nợ chưa giảm</b>. Khi trả thật cho chủ nợ, bấm <b>Trả nợ thật</b> – quỹ giảm và nợ giảm cùng lúc, không ghi thêm giao dịch.</p>' +
+        '<p>3. Khoản nợ "trả thẳng" (Vượng): mỗi khoản tích lũy là đã trả, nợ giảm ngay.</p>' +
+        '<p>4. Dùng tiền quỹ: ghi chi bình thường và điền Mã liên kết = mã quỹ (vd. ' + esc((ss[0] || {}).code || 'T1') + '), hoặc bấm <b>Rút / dùng</b>. Lãi tiết kiệm nhập ở <b>Điều chỉnh</b>.</p>' +
+        '<p>5. Cuối tháng chỉ nhập số dư thật của tài khoản ngân hàng; dòng nợ có quỹ trả nợ được tự tính, app đối chiếu tổng các quỹ với số dư tài khoản.</p></div></details>';
+    $('#view').innerHTML = h;
+    $$('[data-sv]').forEach(e => e.onclick = () => this.savingForm(byId('savings', e.dataset.sv)));
+    $$('[data-mv]').forEach(b => b.onclick = () => this.moveForm(D.savings.find(x => x.code === b.dataset.code), b.dataset.mv, null));
+    $$('[data-hist]').forEach(b => b.onclick = () => this.savingHist(D.savings.find(x => x.code === b.dataset.hist)));
+    $('#svAdd').onclick = () => this.savingForm(null);
+  },
+  savingForm(sv) {
+    const isNew = !sv; sv = sv || { id: uuid(), code: 'T' + (Math.max(0, ...D.savings.map(x => parseInt(String(x.code).replace(/\D/g, ''), 10) || 0)) + 1), kind: 'fund', pay_mode: 'reserve', active: true, opening_balance: 0, opening_month: ymNow() + '-01', sort: D.savings.length };
+    const tl = D.categories.filter(c => c.loai === 'Tích lũy');
+    const assets = g => D.assets.filter(a => !a.auto && (g ? a.grp === g : a.grp !== 'debt' && a.grp !== 'receivable')).map(a => [a.id, a.name]);
+    const row = Object.assign({}, sv, { cats: tl.filter(c => c.saving_code && c.saving_code === sv.code).map(c => c.id) });
+    formModal({ title: isNew ? 'Thêm quỹ tích lũy' : 'Quỹ ' + sv.code, row, wide: true,
+      fields: [{ k: 'code', label: 'Mã quỹ', req: true, half: true, help: 'Dùng làm Mã liên kết khi chi từ quỹ' }, { k: 'active', label: 'Đang dùng', type: 'check', half: true }, { k: 'name', label: 'Tên quỹ', req: true },
+        { k: 'kind', label: 'Loại', type: 'select', req: true, half: true, opts: Object.entries(SAV_KIND) }, { k: 'pay_mode', label: 'Cách trả nợ', type: 'select', req: true, half: true, opts: Object.entries(SAV_MODE), show: v => v.kind === 'debt' },
+        { k: 'debt_asset_id', label: 'Dòng nợ tự tính (ở Tài sản – nợ)', type: 'select', opts: () => assets('debt'), show: v => v.kind === 'debt', help: 'Từ tháng bắt đầu quỹ, dòng nợ này không cần nhập tay: nợ = nợ đầu kỳ − các khoản đã trả thật.' },
+        { k: 'debt_opening', label: 'Nợ đầu kỳ (tại tháng bắt đầu)', type: 'money', show: v => v.kind === 'debt' },
+        { k: 'cats', label: 'Hạng mục Tích lũy nạp vào quỹ', type: 'checks', opts: () => tl.map(c => [c.id, c.name, c.saving_code && c.saving_code !== sv.code ? 'đang ở quỹ ' + c.saving_code : '']), none: 'Chưa có hạng mục loại Tích lũy.' },
+        { k: 'new_cat', label: 'Thêm hạng mục Tích lũy mới (tùy chọn)', ph: 'Ví dụ: Quỹ du học Quốc Khánh' },
+        { k: 'asset_id', label: 'Tiền để ở tài khoản', type: 'select', opts: () => assets(), show: v => !(v.kind === 'debt' && v.pay_mode === 'direct'), help: 'Để app đối chiếu với số dư thật cuối tháng.' },
+        { k: 'opening_balance', label: 'Số dư quỹ đầu kỳ', type: 'money', half: true, show: v => !(v.kind === 'debt' && v.pay_mode === 'direct') }, { k: 'opening_month', label: 'Bắt đầu từ tháng', type: 'month', req: true, half: true },
+        { k: 'target_amount', label: 'Mục tiêu số tiền', type: 'money', half: true, show: v => v.kind !== 'debt' }, { k: 'target_date', label: 'Hạn hoàn thành', type: 'date', half: true },
+        { k: 'purpose', label: 'Mục đích', type: 'textarea', rows: 2 }, { k: 'note', label: 'Ghi chú' }],
+      onDelete: isNew ? null : async () => { for (const c of D.categories.filter(c => c.saving_code === sv.code)) await save('categories', Object.assign({}, c, { saving_code: null })); await remove('savings', sv); this.render(false); },
+      delAsk: 'Xóa quỹ này? Hạng mục Tích lũy gắn quỹ được bỏ gắn; giao dịch giữ nguyên. Dòng nợ (nếu có) quay về nhập tay.',
+      onSave: async v => {
+        v.code = String(v.code).trim().toUpperCase();
+        if (D.savings.some(x => x.id !== sv.id && x.code === v.code)) return 'Mã quỹ đã có.';
+        if (D.funds.some(x => x.code === v.code) || v.code === FUND_LINK) return 'Mã trùng với quỹ dự chi – chọn mã khác (vd. T8).';
+        if (v.new_cat && D.categories.some(c => fold(c.name) === fold(v.new_cat))) return 'Đã có hạng mục tên "' + v.new_cat + '" – tích chọn trong danh sách.';
+        if (v.kind === 'debt' && v.debt_asset_id && v.debt_opening == null) return 'Nhập "Nợ đầu kỳ" để app tự tính dòng nợ.';
+        if (v.kind === 'debt' && v.debt_asset_id && D.savings.some(x => x.id !== sv.id && x.active !== false && x.debt_asset_id === v.debt_asset_id)) return 'Dòng nợ này đã gắn với quỹ khác.';
+        const { cats, new_cat } = v; delete v.cats; delete v.new_cat;
+        if (v.kind !== 'debt') { v.pay_mode = 'reserve'; v.debt_asset_id = null; v.debt_opening = null; }
+        const oldCode = sv.code;
+        await save('savings', Object.assign({}, sv, v, { active: !!v.active, opening_balance: v.opening_balance || 0 }));
+        const sel = new Set(cats || []);
+        for (const c of D.categories.filter(c => c.loai === 'Tích lũy')) { const want = sel.has(c.id); if (want && c.saving_code !== v.code) await save('categories', Object.assign({}, c, { saving_code: v.code })); else if (!want && (c.saving_code === v.code || c.saving_code === oldCode)) await save('categories', Object.assign({}, c, { saving_code: null })); }
+        if (!isNew && oldCode !== v.code) for (const m of D.saving_moves.filter(m => m.saving_code === oldCode)) await save('saving_moves', Object.assign({}, m, { saving_code: v.code }));
+        if (new_cat) await save('categories', { id: uuid(), name: new_cat, loai: 'Tích lũy', nhom: 'Tích lũy', saving_code: v.code, habit_cost: false, sort: D.categories.length });
+        this.render(false);
+      } });
+  },
+  moveForm(sv, kind, m) {
+    if (!sv) return;
+    const isNew = !m, t = savingStatus(sv); m = m || { id: uuid(), saving_code: sv.code, kind, day: todayStr() };
+    const intro = { pay: 'Đã trả thật cho chủ nợ từ tiền quỹ. Quỹ giảm và nợ ' + ((byId('assets', sv.debt_asset_id) || {}).name || '') + ' giảm cùng số tiền. Không cần ghi thêm giao dịch.', withdraw: 'Lấy tiền quỹ ra dùng (không ghi thành giao dịch chi). Nếu khoản dùng là một khoản chi cần theo dõi, nên ghi giao dịch chi với Mã liên kết = ' + sv.code + ' thay vì dùng nút này.', adjust: 'Cộng (số dương, vd. lãi tiết kiệm) hoặc trừ (số âm) vào số dư quỹ để khớp thực tế.' }[m.kind];
+    formModal({ title: MOVE_L[m.kind] + ' – ' + sv.name, row: m, intro: esc(intro) + '<br>Quỹ đang có: <b>' + fmt(t.balance) + '</b>' + (t.debt != null ? ' · nợ còn ' + fmt(t.debt) : ''),
+      fields: [{ k: 'day', label: 'Ngày', type: 'date', req: true, half: true }, { k: 'amount', label: 'Số tiền', type: 'money', req: true, half: true }, { k: 'note', label: 'Ghi chú' }],
+      onDelete: isNew ? null : async () => { await remove('saving_moves', m); this.render(false); },
+      onSave: async v => {
+        if (m.kind !== 'adjust' && !(v.amount > 0)) return 'Số tiền phải lớn hơn 0.';
+        if (m.kind === 'pay' && t.debt != null && v.amount > t.debt + (isNew ? 0 : +m.amount)) return 'Số tiền lớn hơn nợ còn lại (' + fmt(t.debt) + ').';
+        if (m.kind !== 'adjust' && v.amount > t.balance + (isNew ? 0 : +m.amount) && !await ask('Số tiền lớn hơn số dư quỹ (' + fmt(t.balance) + '). Vẫn ghi?', 'Vẫn ghi')) return false;
+        if (String(v.day) < String(sv.opening_month).slice(0, 10)) return 'Ngày trước tháng bắt đầu của quỹ.';
+        await save('saving_moves', Object.assign({}, m, v)); toast('✔ Đã ghi'); this.render(false);
+      } });
+  },
+  savingHist(sv) {
+    if (!sv) return; const t = savingStatus(sv);
+    const rows = t.inTx.map(x => ({ d: x.tx_date, l: (t.direct ? 'Trả (tích lũy) · ' : 'Nạp · ') + (x.description || catOf(x).name), v: +x.amount, sign: t.direct ? -1 : 1, tx: x.id }))
+      .concat(t.usedTx.map(x => ({ d: x.tx_date, l: 'Chi từ quỹ · ' + (x.description || catOf(x).name), v: +x.amount, sign: -1, tx: x.id })))
+      .concat(t.moves.map(x => ({ d: x.day, l: MOVE_L[x.kind] + (x.note ? ' · ' + x.note : ''), v: +x.amount, sign: x.kind === 'adjust' ? 1 : -1, mv: x.id })))
+      .sort((a, b) => b.d.localeCompare(a.d));
+    openModal('<h3>Lịch sử – ' + esc(sv.name) + '</h3><div class="small mute">Đầu kỳ ' + fmt(sv.opening_balance || 0) + ' (' + String(sv.opening_month).slice(5, 7) + '/' + String(sv.opening_month).slice(0, 4) + ')' + (sv.debt_opening != null ? ' · nợ đầu kỳ ' + fmt(sv.debt_opening) : '') + '</div>' +
+      (rows.length ? rows.map(r => '<div class="list-i link" ' + (r.mv ? 'data-hmv="' + r.mv + '"' : 'data-htx="' + r.tx + '"') + '><div class="m">' + esc(r.l) + '<div class="small mute">' + dFull(r.d) + '</div></div><b class="' + (r.sign < 0 ? 'bad' : 'good') + '">' + (r.sign < 0 ? '−' : '+') + fmt(r.v) + '</b></div>').join('') : empty('Chưa có biến động.')) +
+      '<div class="acts"><span class="sp"></span><button class="btn" id="hX">Đóng</button></div>', () => {
+      $('#hX').onclick = closeModal;
+      $$('[data-hmv]').forEach(e => e.onclick = () => { closeModal(); const m = byId('saving_moves', e.dataset.hmv); this.moveForm(sv, m.kind, m); });
+      $$('[data-htx]').forEach(e => e.onclick = () => { closeModal(); Views.tx.form(byId('transactions', e.dataset.htx)); });
+    });
   },
   feForm(e) {
     const isNew = !e; e = e || { id: uuid(), repeat: 'yearly', fund_code: (D.funds[0] || {}).code };
@@ -246,7 +378,7 @@ Views.finance = {
       r.innerHTML = (data.results || []).map(x => '<div class="' + (x.ok ? 'good' : 'bad') + '">' + (x.ok ? '✔ ' : '✘ ') + esc(x.code) + ': ' + esc(x.ok ? (x.old != null ? fmtD(x.old) + ' → ' : '') + fmtD(x.buy) : x.error) + '</div>').join('') || 'Không có mã nào được cấu hình tự động.';
       await Sync.now();
     } catch (e) {
-      r.innerHTML = '<span class="bad">Chưa gọi được chức năng cập nhật giá (' + esc(e.message || e) + '). Kiểm tra đã triển khai Edge Function "update-prices" theo hướng dẫn Bước 11. Có thể nhập giá tay bằng nút "Nhập giá".</span>';
+      r.innerHTML = '<span class="bad">' + esc(await fnErr(e, 'update-prices')) + ' Xem hướng dẫn Bước 11. Vẫn nhập giá tay được bằng nút "Nhập giá".</span>';
     }
     if ($('#pUpd')) $('#pUpd').disabled = false;
   },

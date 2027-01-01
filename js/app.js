@@ -2,7 +2,7 @@
    SỔ TAY CUỘC ĐỜI – PWA + SUPABASE · bản đầy đủ
    Khởi động, điều hướng, thanh trạng thái đồng bộ
    ===================================================================== */
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 // Views khai báo trong ui.js (các màn hình nạp trước app.js)            // mỗi màn hình: Views.x = { title, render(first, params), fab?, parent? }
 
 const NAV = [
