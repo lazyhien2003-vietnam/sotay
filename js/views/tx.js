@@ -1,7 +1,7 @@
 /* =====================================================================
    GIAO DỊCH: danh sách tháng, tìm nhanh, tìm nâng cao, thêm/sửa/xóa, CSV
    ===================================================================== */
-const TxS = { month: ymNow(), q: '', adv: null };
+const TxS = { month: ymNow(), q: '', adv: null, chk: false };
 const LOAI_ORDER = ['Chi', 'Thu', 'Tích lũy', 'Chuyển nội bộ', 'Cho vay', 'Thu hồi', 'Công tác', 'Vàng – ngoại tệ'];
 const NEED_CODE = ['Cho vay', 'Thu hồi', 'Công tác', 'Vàng – ngoại tệ'];
 function catOptions(sel) {
@@ -20,7 +20,7 @@ Views.tx = {
     if (first || !$('#txList')) {
       $('#view').innerHTML = (TxS.adv ? '<div class="card adv-on"><div class="row"><b>' + ic('search') + ' Tìm nâng cao</b><span class="sp"></span><button class="btn sm" id="advEdit">Sửa bộ lọc</button><button class="btn sm" id="advOff">Tắt</button></div><div class="small mute" id="advDesc"></div></div>' : monthNav(TxS.month)) +
         '<div class="row" style="gap:8px;margin-bottom:10px"><input class="f grow" id="txQ" type="search" placeholder="Tìm: cà phê, 65k, VCB, -grab…" value="' + esc(TxS.q) + '"><button class="btn" id="advBtn" title="Tìm nâng cao">' + ic('search') + '</button><button class="btn" id="csvBtn" title="Xuất CSV">' + ic('dl') + '</button></div>' +
-        '<div id="txSum"></div><div id="txList"></div>';
+        '<div id="txChk"></div><div id="txSum"></div><div id="txList"></div>';
       bindMonth(k => { TxS.month = addMonth(TxS.month, k); this.render(true); });
       let tm; $('#txQ').oninput = e => { clearTimeout(tm); tm = setTimeout(() => { TxS.q = e.target.value; this.draw(); }, 200); };
       $('#advBtn').onclick = () => this.advForm();
@@ -34,12 +34,17 @@ Views.tx = {
     let list = a ? txIn(a.from || '0000-01-01', a.to || '9999-12-31') : monthTx(TxS.month);
     if (a) list = list.filter(t => (!a.loai || loaiOf(t) === a.loai) && (!a.cat || t.category_id === a.cat) && (!a.acc || t.account_id === a.acc) && (a.min == null || +t.amount >= a.min) && (a.max == null || +t.amount <= a.max) && (!a.code || fold(t.link_code).includes(fold(a.code))));
     list = list.filter(t => txMatch(t, toks));
+    const dup = txDupMap(); this.issues = list.map(t => [t, txCheck(t, dup)]).filter(x => x[1]);
+    if (TxS.chk || (a && a.chk)) { const ids = new Set(this.issues.map(x => x[0].id)); list = list.filter(t => ids.has(t.id)); }
     const sort = a && a.sort || 'new';
     list.sort(sort === 'old' ? (x, y) => x.tx_date.localeCompare(y.tx_date) : sort === 'big' ? (x, y) => y.amount - x.amount : (x, y) => y.tx_date.localeCompare(x.tx_date) || String(y.updated_at || '').localeCompare(String(x.updated_at || '')));
     return list;
   },
   draw() {
-    const list = this.current(), s = summarize(list);
+    const list = this.current(), s = summarize(list), iss = new Map((this.issues || []).map(([t, r]) => [t.id, r]));
+    const nBad = [...iss.values()].filter(r => r[0] === 'bad').length;
+    $('#txChk').innerHTML = iss.size || TxS.chk ? '<div class="chips" style="margin:0 0 8px"><span class="chip' + (TxS.chk ? ' on' : '') + '" id="chkChip">' + (nBad ? '✘' : '⚠') + ' Cần kiểm tra (' + iss.size + ')</span>' + (TxS.chk ? '<span class="small mute" style="align-self:center">đang lọc – bấm lại để bỏ lọc</span>' : '') + '</div>' : '';
+    if ($('#chkChip')) $('#chkChip').onclick = () => { TxS.chk = !TxS.chk; this.draw(); };
     if ($('#advDesc')) { const a = TxS.adv; $('#advDesc').textContent = [a.from ? 'từ ' + dFull(a.from) : '', a.to ? 'đến ' + dFull(a.to) : '', a.loai, a.cat && (byId('categories', a.cat) || {}).name, a.acc && (byId('accounts', a.acc) || {}).name, a.min != null ? '≥ ' + fmtS(a.min) : '', a.max != null ? '≤ ' + fmtS(a.max) : '', a.code ? 'mã ' + a.code : ''].filter(Boolean).join(' · ') || 'Toàn bộ sổ giao dịch'; }
     $('#txSum').innerHTML = '<div class="small mute" style="margin:0 4px 6px">' + list.length + ' giao dịch · thu <b class="good">' + fmt(s.thu) + '</b> · chi <b class="bad">' + fmt(s.chi) + '</b>' + (s.tl ? ' · tích lũy <b class="tl">' + fmt(s.tl) + '</b>' : '') + '</div>' +
       (TxS.adv && list.length ? '<details class="card"><summary><b>Phân bổ theo hạng mục</b></summary>' + [...s.byCat].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([c, v]) => '<div class="row small"><span class="grow">' + esc((byId('categories', c) || {}).name || '?') + '</span><b>' + fmt(v) + '</b></div>').join('') + '</details>' : '');
@@ -49,7 +54,8 @@ Views.tx = {
       if (t.tx_date !== day && (!TxS.adv || TxS.adv.sort !== 'big')) { day = t.tx_date; const ds = sum(list.filter(x => x.tx_date === day && loaiOf(x) === 'Chi'), x => x.amount); h += '<div class="day-h"><span>' + dLabel(day) + (TxS.adv ? ' ' + day.slice(0, 4) : '') + '</span><span>' + (ds ? 'Chi ' + fmt(ds) : '') + '</span></div>'; }
       const c = catOf(t), l = c.loai || '', a = byId('accounts', t.account_id);
       const cls = l === 'Thu' || l === 'Thu hồi' ? 'good' : l === 'Chi' ? 'bad' : l === 'Tích lũy' ? 'tl' : 'mute';
-      h += '<div class="tx" data-id="' + t.id + '">' + (t._dirty ? '<span class="dot" title="Chưa gửi lên máy chủ"></span>' : '') + '<div class="m"><b>' + esc(t.description || c.name || '(không mô tả)') + '</b><small>' + esc([TxS.adv && TxS.adv.sort === 'big' ? dFull(t.tx_date) : '', c.name, a && a.name, t.link_code].filter(Boolean).join(' · ')) + '</small></div><div class="a ' + cls + '">' + (l === 'Thu' || l === 'Thu hồi' ? '+' : l === 'Chi' ? '−' : '') + fmt(t.amount) + '</div></div>';
+      const ck = iss.get(t.id);
+      h += '<div class="tx' + (ck ? ' chk-' + ck[0] : '') + '" data-id="' + t.id + '"' + (ck ? ' title="' + esc(ck[1]) + '"' : '') + '>' + (t._dirty ? '<span class="dot" title="Chưa gửi lên máy chủ"></span>' : '') + '<div class="m"><b>' + esc(t.description || c.name || '(không mô tả)') + '</b><small>' + esc([TxS.adv && TxS.adv.sort === 'big' ? dFull(t.tx_date) : '', c.name, a && a.name, t.link_code].filter(Boolean).join(' · ')) + '</small></div><div class="a ' + cls + '">' + (l === 'Thu' || l === 'Thu hồi' ? '+' : l === 'Chi' ? '−' : '') + fmt(t.amount) + '</div></div>';
     });
     if (list.length > shown.length) h += '<div class="small mute" style="text-align:center;padding:10px">Hiện 400/' + list.length + ' dòng – thu hẹp bộ lọc hoặc xuất CSV để xem đủ.</div>';
     $('#txList').innerHTML = h;
@@ -68,7 +74,8 @@ Views.tx = {
         { k: 'cat', label: 'Hạng mục', type: 'select', opts: () => D.categories.map(c => [c.id, c.loai + ' · ' + c.name]) },
         { k: 'acc', label: 'Tài khoản / ví', type: 'select', opts: () => D.accounts.map(x => [x.id, x.name]) },
         { k: 'min', label: 'Số tiền từ', type: 'money', half: true }, { k: 'max', label: 'Số tiền đến', type: 'money', half: true },
-        { k: 'code', label: 'Mã liên kết', type: 'text', ph: 'CV001, CT2611…' }
+        { k: 'code', label: 'Mã liên kết', type: 'text', ph: 'CV001, CT2611…' },
+        { k: 'chk', label: 'Chỉ giao dịch cần kiểm tra (thiếu mã liên kết, nghi trùng, lỗi dữ liệu)', type: 'check' }
       ],
       bind: body => $$('[data-per]', body).forEach(c => c.onclick = () => {
         const t = todayStr(), y = +t.slice(0, 4), m = ymNow(), k = c.dataset.per;
@@ -97,10 +104,13 @@ Views.tx = {
       '<div class="two"><div><label class="l" for="fD">Ngày</label><input class="f" id="fD" type="date" value="' + esc(t.tx_date) + '"></div>' +
       '<div><label class="l" for="fAc">Tài khoản / ví</label><select class="f" id="fAc"><option value="">–</option>' + D.accounts.map(a => '<option value="' + a.id + '"' + (a.id === t.account_id ? ' selected' : '') + '>' + esc(a.name) + '</option>').join('') + '</select></div></div>' +
       '<div class="two"><div><label class="l" for="fL">Mã liên kết</label><input class="f" id="fL" value="' + esc(t.link_code) + '" list="fLL" placeholder="CV/CT/VG…" autocomplete="off"><datalist id="fLL">' + codes.map(c => '<option value="' + esc(c) + '">').join('') + '</datalist></div><div><label class="l" for="fN">Ghi chú</label><input class="f" id="fN" value="' + esc(t.note) + '" autocomplete="off"></div></div>' +
+      (() => { const ck = !isNew && txCheck(t, txDupMap()); return ck ? '<div class="small ' + ck[0] + '" id="fCk">' + (ck[0] === 'bad' ? '✘ ' : '⚠ ') + 'Cần kiểm tra: ' + esc(ck[1]) + (/trùng/.test(ck[1]) ? ' · <a href="#" id="fCkOk">Không trùng – bỏ cảnh báo</a>' : '') + '</div>' : ''; })() +
       '<div class="small warn" id="fDup"></div><div class="err-t" id="fE"></div>' +
       '<div class="acts">' + (isNew ? '' : '<button class="btn danger" id="fDel">Xóa</button>') + '<span class="sp"></span><button class="btn" id="fX">Hủy</button>' + (isNew ? '<button class="btn" id="fMore">Lưu & thêm tiếp</button>' : '') + '<button class="btn primary" id="fOk">Lưu</button></div>', () => {
       const hint = () => { const v = parseMoney($('#fA').value); $('#fAH').textContent = isNaN(v) ? ($('#fA').value ? 'Chưa hiểu số tiền' : '') : '= ' + fmt(v) + ' đ'; dup(); };
       const chint = () => { const c = byId('categories', $('#fC').value); const sv = savingOf(c); $('#fCH').textContent = c ? [c.loai, c.nhom, c.fund_code ? 'trừ vào quỹ dự chi ' + c.fund_code : '', sv ? (sv.kind === 'debt' && sv.pay_mode === 'direct' ? 'trả thẳng, giảm ' + ((byId('assets', sv.debt_asset_id) || {}).name || 'nợ') : 'cộng vào quỹ tích lũy ' + sv.code + ' – ' + sv.name) : '', c.note].filter(Boolean).join(' · ') : ''; dup(); };
+      if ($('#fCkOk')) $('#fCkOk').onclick = async e => { e.preventDefault(); const same = D.transactions.filter(o => o.tx_date === t.tx_date && o.category_id === t.category_id && Math.round(+o.amount) === Math.round(+t.amount)).map(o => o.id);
+        await saveSetting('tx_ok', [...new Set((setting('tx_ok') || []).concat(same))].slice(-2000)); $('#fCk').textContent = '✔ Đã ghi nhận không trùng'; };
       const dup = () => { const v = parseMoney($('#fA').value), d = $('#fD').value, c = $('#fC').value; const x = !isNaN(v) && D.transactions.find(o => o.id !== t.id && o.tx_date === d && o.category_id === c && +o.amount === v); $('#fDup').textContent = x ? '⚠ Đã có giao dịch cùng ngày, cùng hạng mục, cùng số tiền' + (x.description ? ' ("' + x.description + '")' : '') + '.' : ''; };
       $('#fA').addEventListener('input', hint); $('#fC').addEventListener('change', chint); $('#fD').addEventListener('change', dup); hint(); chint();
       $$('[data-tpl]').forEach(c => c.onclick = () => { const x = recent[+c.dataset.tpl]; $('#fC').value = x.category_id; $('#fDs').value = x.description; $('#fAc').value = x.account_id || ''; $('#fA').value = fmt(x.amount); hint(); chint(); $('#fA').focus(); $('#fA').select(); });

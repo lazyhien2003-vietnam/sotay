@@ -30,8 +30,14 @@ Views.settings = {
       (Lock.hasPin() ? '<div class="list-i"><div class="m">Tự khóa sau</div><select class="f" id="lockMin" style="width:auto">' + [1, 3, 5, 10, 30].map(m => '<option' + (m === Lock.minutes() ? ' selected' : '') + ' value="' + m + '">' + m + ' phút</option>').join('') + '</select></div>' : '') +
       '<div class="list-i"><div class="m">Tên thiết bị<div class="small mute">Hiện trong nhật ký thay đổi</div></div><input class="f" id="devN" style="width:150px" value="' + esc(decodeURIComponent(deviceName())) + '"></div></div>' +
       '<div class="card"><h2>Sao lưu & dữ liệu</h2><div class="small mute">Máy chủ tự sao lưu mỗi đêm (nếu đã chạy 05_lich_tu_dong.sql), giữ 30 bản.</div><div id="bkList" class="small"></div>' +
-      '<div class="acts"><button class="btn" id="bkNow">Sao lưu ngay</button><button class="btn" id="xlsAll">Xuất Excel toàn bộ</button><button class="btn" id="csvTx">CSV giao dịch</button></div>' +
+      '<div class="acts"><button class="btn" id="bkNow">Sao lưu ngay</button><button class="btn" id="xlsAll">Xuất Excel toàn bộ</button><button class="btn" id="csvTx">CSV giao dịch</button><button class="btn" id="bkRestore">Khôi phục từ file JSON</button><input type="file" id="bkFile" accept=".json,application/json" hidden></div>' +
       '<div class="small mute" style="margin-top:8px">' + TABLES.filter(t => D[t] && D[t].length).map(t => (TBL_NAME[t] || t) + ': ' + D[t].length).join(' · ') + '</div></div>' +
+      '<div class="card"><h2>' + ic('repeat') + ' Cầu nối Google (sao lưu Drive · Google Maps)</h2><div class="small mute">Một Google Apps Script của chính anh: sao lưu về My Drive/SO_TAY_CUOC_DOI/SAO_LUU mỗi đêm và ước tính thời gian di chuyển. Cài theo Hướng dẫn – Phần I.</div>' +
+        '<label class="l">Địa chỉ web app (…/exec)</label><input class="f" id="gbUrl" value="' + esc((setting('google_bridge') || {}).url || '') + '" placeholder="https://script.google.com/macros/s/…/exec">' +
+        '<div class="two"><div><label class="l">Khóa cầu nối (BRIDGE_KEY)</label><input class="f" id="gbKey" type="password" autocomplete="off" value="' + esc((setting('google_bridge') || {}).key || '') + '"></div><div><label class="l">Phương tiện</label><select class="f" id="gbMode">' + [['driving', 'Ô tô / xe máy'], ['walking', 'Đi bộ'], ['bicycling', 'Xe đạp'], ['transit', 'Phương tiện công cộng']].map(([k, l]) => '<option value="' + k + '"' + (((setting('google_bridge') || {}).mode || 'driving') === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div></div>' +
+        '<label class="l">Địa chỉ xuất phát mặc định (nhà / cơ quan)</label><input class="f" id="gbFrom" value="' + esc((setting('google_bridge') || {}).origin || '') + '" placeholder="Số nhà, đường, quận, thành phố">' +
+        '<div class="small mute">Google Maps không có chế độ xe máy riêng – dùng "Ô tô / xe máy" (thời gian theo ô tô, giờ cao điểm có tính kẹt xe).</div>' +
+        '<div class="acts"><button class="btn" id="gbSave">Lưu</button><button class="btn" id="gbTest">Kiểm tra kết nối</button><button class="btn" id="gbBk">Sao lưu lên Drive ngay</button></div><div id="gbSt" class="small"></div></div>' +
       '<div class="card"><div class="row"><h2 class="grow">Nhật ký thay đổi hệ thống</h2><select class="f" id="lgDays" style="width:auto"><option value="7">7 ngày</option><option value="30" selected>30 ngày</option><option value="365">1 năm</option><option value="0">Tất cả</option></select></div><div class="small mute">Ghi tự động mọi thay đổi ngân sách, hạng mục, quỹ, tài khoản, thói quen, KPI… dù sửa ở thiết bị nào hay trong Supabase.</div><div id="lgList" class="small">Đang tải…</div></div>' +
       '<div class="card"><h2>Tài khoản</h2><div class="list-i"><div class="m">' + esc(email || '') + '<div class="small mute">Phiên bản ' + APP_VERSION + '</div></div><button class="btn danger sm" id="out">Đăng xuất</button></div></div>';
     this.onSync(Sync.status());
@@ -50,6 +56,12 @@ Views.settings = {
     $('#devN').onchange = e => { localStorage.setItem('sotay-device', e.target.value.trim().slice(0, 40) || 'Thiết bị'); toast('Đã đổi tên – có hiệu lực sau khi mở lại app'); };
     $('#bkNow').onclick = async () => { if (!navigator.onLine) return toast('Cần có mạng', 'bad'); await Sync.now(); const { error } = await Sync.client().rpc('backup_now'); if (error) return toast('Lỗi: ' + error.message, 'bad'); toast('✔ Đã tạo bản sao lưu'); this.loadBackups(); };
     $('#xlsAll').onclick = () => this.exportAll();
+    $('#bkRestore').onclick = () => $('#bkFile').click();
+    $('#bkFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) this.restore(f); };
+    $('#gbSave').onclick = async () => { await saveSetting('google_bridge', { url: $('#gbUrl').value.trim(), key: $('#gbKey').value.trim(), mode: $('#gbMode').value, origin: $('#gbFrom').value.trim() }); toast('✔ Đã lưu cầu nối Google'); this.bridgeStatus(); };
+    $('#gbTest').onclick = async () => { await $('#gbSave').onclick(); };
+    $('#gbBk').onclick = async () => { $('#gbSt').textContent = 'Đang sao lưu lên Google Drive… (có thể mất 1 phút)'; try { const r = await gBridge('backup', {}, 330000); this.gbMsg = '<div class="good">✔ Vừa sao lưu ' + fmt(r.rows) + ' dòng vào Google Drive (' + Math.round(r.ms / 1000) + ' giây)</div>'; } catch (err) { this.gbMsg = '<div class="bad">Sao lưu lên Drive lỗi: ' + esc(err.message) + '</div>'; } this.bridgeStatus(); };
+    this.bridgeStatus();
     $('#csvTx').onclick = () => Views.tx.csv(D.transactions);
     $('#lgDays').onchange = e => this.loadLog(+e.target.value);
     $('#out').onclick = async () => { const n = (await DB.outbox()).length; if (!await ask(n ? 'Còn ' + n + ' thay đổi CHƯA gửi lên máy chủ – đăng xuất sẽ mất. Vẫn đăng xuất?' : 'Đăng xuất và xóa dữ liệu trên máy này? (Dữ liệu trên máy chủ vẫn còn.)', 'Đăng xuất', true)) return; await Sync.signOut(); await DB.clearAll(); Lock.clear(); location.reload(); };
@@ -107,6 +119,31 @@ Views.settings = {
   async afterStart() {
     try { if (!('PushManager' in window) || !setting('push_public_key')) return; const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription(); const mine = byId('push_subs', devId()); if (s && mine && mine.endpoint !== s.endpoint) { const j = s.toJSON(); await save('push_subs', Object.assign({}, mine, { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, fails: 0 })); } } catch (e) { }
   },
+  async bridgeStatus() {
+    const box = $('#gbSt'); if (!box) return; const c = setting('google_bridge') || {};
+    if (!c.url) { box.innerHTML = '<span class="mute">Chưa cài.</span>'; return; }
+    if (!navigator.onLine) { box.textContent = 'Cần có mạng để kiểm tra.'; return; }
+    box.textContent = 'Đang kiểm tra…';
+    try {
+      const r = await gBridge('status');
+      const last = r.last ? new Date(r.last.at) : null, old = !last || Date.now() - last > 36 * 3600e3;
+      box.innerHTML = '<span class="good">✔ Kết nối được.</span> ' + (r.trigger ? 'Lịch sao lưu mỗi đêm: <b>đang bật</b>. ' : '<span class="warn">Chưa đặt lịch sao lưu – chạy hàm caiDat trong Apps Script.</span> ') +
+        (last ? '<span class="' + (old ? 'warn' : '') + '">Bản gần nhất: ' + last.toLocaleString('vi-VN') + ' · ' + fmt(r.last.rows) + ' dòng.</span> ' : '<span class="warn">Chưa có bản sao lưu nào.</span> ') +
+        (r.error && (!last || new Date(r.error.at) > last) ? '<div class="bad">Lỗi lần gần nhất: ' + esc(r.error.error) + '</div>' : '') + (this.gbMsg || '');
+    } catch (err) { box.innerHTML = '<span class="bad">' + esc(err.message) + '</span>'; }
+  },
+  /** Khôi phục từ file JSON (file tải ở danh sách sao lưu hoặc file trong Drive/SAO_LUU): ghi đè các dòng cùng mã, không xóa dòng mới hơn */
+  async restore(file) {
+    let doc; try { doc = JSON.parse(await file.text()); } catch (e) { return toast('File không phải JSON hợp lệ', 'bad'); }
+    if (doc && doc.users) { const k = Object.keys(doc.users); doc = doc.users[k[0]]; }
+    const ts = TABLES.filter(t => t !== 'push_subs' && Array.isArray(doc && doc[t]));
+    const n = sum(ts, t => doc[t].length);
+    if (!n) return toast('File không có dữ liệu sổ tay', 'bad');
+    if (!await ask('Khôi phục ' + fmt(n) + ' dòng từ bản sao lưu ' + (doc.created_at ? new Date(doc.created_at).toLocaleString('vi-VN') : '') + '?\n\nDòng cùng mã sẽ bị ghi đè bằng bản trong file; dòng tạo sau ngày sao lưu vẫn giữ. Nên bấm "Sao lưu ngay" trước.', 'Khôi phục', true)) return;
+    toast('Đang khôi phục…', '', 60000); let k = 0;
+    for (const t of ts) for (const r of doc[t]) { const row = Object.assign({}, r); delete row.user_id; delete row.updated_at; row.deleted = false; await save(t, row); if (++k % 200 === 0) $('#toast').textContent = 'Đang khôi phục… ' + k + '/' + n; }
+    toast('✔ Đã khôi phục ' + fmt(k) + ' dòng – đang gửi lên máy chủ'); Sync.now(); App.rerender();
+  },
   /* ---------- Sao lưu ---------- */
   async loadBackups() {
     const box = $('#bkList'); if (!box || !navigator.onLine) { if (box) box.textContent = 'Cần có mạng để xem danh sách sao lưu.'; return; }
@@ -139,9 +176,9 @@ const TBL_NAME = { accounts: 'Tài khoản', categories: 'Hạng mục', budgets
 /** Dịch lỗi máy chủ sang tiếng Việt */
 function viErr(m) {
   m = String(m || ''); const ck = m.match(/check constraint "([^"]+)"/);
-  if (ck) return ({ transactions_amount_check: 'số tiền phải từ 0 trở lên', habits_target_check: 'mục tiêu 1–31', items_range_ok: 'ngày kết thúc trước ngày bắt đầu', budgets_valid_from_check: 'tháng hiệu lực phải là ngày 1' })[ck[1]] || 'dữ liệu không hợp lệ (' + ck[1] + ')';
+  if (ck) return ({ transactions_amount_check: 'số tiền phải từ 0 trở lên', habits_target_check: 'mục tiêu 1–31', items_range_ok: 'ngày kết thúc trước ngày bắt đầu', item_occurrences_status_check: 'máy chủ chưa hỗ trợ dời lịch – chạy file 10_doi_lich_moc.sql', budgets_valid_from_check: 'tháng hiệu lực phải là ngày 1' })[ck[1]] || 'dữ liệu không hợp lệ (' + ck[1] + ')';
   if (/row-level security/i.test(m)) return 'không có quyền ghi dòng này';
   if (/foreign key/i.test(m)) return 'mục liên quan không còn trên máy chủ';
-  if (/does not exist|relation|PGRST205|Could not find the table|column/i.test(m)) return 'máy chủ chưa có bảng/cột này – chạy các file SQL nâng cấp mới (07_quy_tich_luy.sql, 09_nguon_gia_du_phong.sql)';
+  if (/does not exist|relation|PGRST205|Could not find the table|column/i.test(m)) return 'máy chủ chưa có bảng/cột này – chạy các file SQL nâng cấp mới (07_quy_tich_luy.sql, 09_nguon_gia_du_phong.sql, 10_doi_lich_moc.sql)';
   return m;
 }

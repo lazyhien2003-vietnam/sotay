@@ -99,6 +99,21 @@ function fundEventNext(e, from) {
   return Core.nextOcc(it, from, 400);
 }
 
+/* ---------------- Giao dịch cần kiểm tra ----------------
+   Như cột "Kiểm tra" của sổ GIAO_DICH: ✘ hạng mục không còn / thiếu ngày / số tiền ≤ 0,
+   ⚠ thiếu mã liên kết cho Cho vay, Thu hồi, Công tác, Vàng – ngoại tệ, Chi xây nhà quê; thêm ⚠ nghi trùng */
+const CHECK_CODE_LOAI = ['Cho vay', 'Thu hồi', 'Công tác', 'Vàng – ngoại tệ'];
+function txDupMap() { const m = new Map(); D.transactions.forEach(t => { const k = t.tx_date + '|' + t.category_id + '|' + Math.round(+t.amount); m.set(k, (m.get(k) || 0) + 1); }); return m; }
+function txCheck(t, dup) {
+  const c = byId('categories', t.category_id);
+  if (!c || c.deleted) return ['bad', 'Hạng mục không còn trong danh mục'];
+  if (!t.tx_date) return ['bad', 'Thiếu ngày'];
+  if (!(+t.amount > 0)) return ['bad', 'Số tiền phải > 0'];
+  if (!String(t.link_code || '').trim() && (CHECK_CODE_LOAI.includes(c.loai) || /xây nhà quê/i.test(c.name))) return ['warn', 'Cần Mã liên kết'];
+  if (dup && dup.get(t.tx_date + '|' + t.category_id + '|' + Math.round(+t.amount)) > 1 && !(setting('tx_ok') || []).includes(t.id)) return ['warn', 'Có thể trùng (cùng ngày, hạng mục, số tiền)'];
+  return null;
+}
+
 /* ---------------- Quỹ dự chi: tài khoản giữ tiền + chuyển hằng tháng ---------------- */
 const FUND_LINK = 'QDC';   // mã liên kết của giao dịch "chuyển tiền vào quỹ dự chi"
 function fundsCfg() { return setting('funds_cfg') || {}; }
@@ -238,9 +253,19 @@ function metricAvg(m, a, b) { const v = D.daily_metrics.filter(r => r.metric ===
 const occKey = (id, d) => id + ':' + d;
 const occState = (it, d) => { const o = byId('item_occurrences', occKey(it.id, d)); return o ? o.status : null; };
 /** Lần đang cần làm của việc: lần gần nhất ≤ hôm nay chưa xong, nếu không thì lần kế tiếp */
+/** Các lần đã dời lịch của việc/mốc: [{from, to}] (cần 10_doi_lich_moc.sql) */
+const movedOf = it => D.item_occurrences.filter(o => o.item_id === it.id && o.status === 'moved' && o.moved_to).map(o => ({ from: o.occ_date, to: o.moved_to }));
+const movedFrom = (it, d) => { const m = movedOf(it).find(x => x.to === d); return m ? m.from : null; };
 function currentOcc(it, today) {
   today = today || todayStr();
-  if (it.repeat === 'none') return it.kind === 'milestone' ? (it.start_date || it.due_date) : it.due_date;
+  const c = currentOcc0(it, today);
+  // lần đã dời sang ngày khác: ngày mới là một lần cần làm (chưa đánh dấu)
+  const floor = it.kind === 'milestone' ? addDays(today, -1) : '0000-00-00';
+  const mv = movedOf(it).map(x => x.to).filter(d => !occState(it, d) && d >= floor);
+  return [c].concat(mv).filter(Boolean).sort()[0] || null;
+}
+function currentOcc0(it, today) {
+  if (it.repeat === 'none') { const d = it.kind === 'milestone' ? (it.start_date || it.due_date) : it.due_date; return d && occState(it, d) === 'moved' ? null : d; }
   // mốc (sinh nhật, giỗ, phí…): lần đã qua không treo "quá hạn" – chỉ giữ hôm qua nếu chưa đánh dấu
   const p = Core.prevOcc(it, today);
   if (p && !occState(it, p) && (it.kind !== 'milestone' || p >= addDays(today, -1))) return p;
@@ -266,4 +291,28 @@ function kpiActual(g, y) {
   const man = g.actuals && g.actuals[y]; if (man != null && man !== '') return { v: +man, auto: false };
   if (g.auto && AUTO_KPI[g.auto]) { const v = AUTO_KPI[g.auto][1](y); return v == null ? null : { v, auto: true }; }
   return null;
+}
+
+/* ---------------- Cầu nối Google (Apps Script của chủ tài khoản) ---------------- */
+async function gBridge(action, params, timeoutMs) {
+  const c = setting('google_bridge') || {};
+  if (!c.url || !/^https:\/\/script\.google(usercontent)?\.com\//.test(c.url)) throw new Error('Chưa cài cầu nối Google (Cài đặt › Cầu nối Google).');
+  if (!navigator.onLine) throw new Error('Cần có mạng.');
+  const u = new URL(c.url); u.searchParams.set('action', action); u.searchParams.set('key', c.key || '');
+  Object.entries(params || {}).forEach(([k, v]) => { if (v != null && v !== '') u.searchParams.set(k, v); });
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), timeoutMs || 30000);
+  let j;
+  try { const r = await fetch(u.toString(), { redirect: 'follow', signal: ac.signal }); j = await r.json(); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'Cầu nối Google không trả lời (quá thời gian).' : 'Không gọi được cầu nối Google – kiểm tra địa chỉ web app và quyền "Bất kỳ ai" khi triển khai.'); }
+  finally { clearTimeout(tm); }
+  if (!j || !j.ok) throw new Error((j && j.error) || 'Cầu nối Google báo lỗi');
+  return j;
+}
+/** Ước tính phút di chuyển tới địa điểm, khởi hành để đến đúng giờ (day + hm) */
+async function travelEstimate(to, day, hm, from) {
+  const c = setting('google_bridge') || {}; from = from || c.origin;
+  if (!from) throw new Error('Chưa nhập địa chỉ xuất phát mặc định (Cài đặt › Cầu nối Google).');
+  if (!to) throw new Error('Nhập địa điểm trước.');
+  const at = day ? new Date(day + 'T' + (hm || '08:00') + ':00+07:00').getTime() - 45 * 60000 : 0;   // giờ khởi hành gần đúng để tính kẹt xe
+  return gBridge('travel', { from, to, mode: c.mode || 'driving', at: at > Date.now() ? at : '' });
 }

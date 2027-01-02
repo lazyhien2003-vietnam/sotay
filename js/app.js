@@ -2,7 +2,7 @@
    SỔ TAY CUỘC ĐỜI – PWA + SUPABASE · bản đầy đủ
    Khởi động, điều hướng, thanh trạng thái đồng bộ
    ===================================================================== */
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 // Views khai báo trong ui.js (các màn hình nạp trước app.js)            // mỗi màn hình: Views.x = { title, render(first, params), fab?, parent? }
 
 const NAV = [
@@ -11,6 +11,8 @@ const NAV = [
 const MORE = [
   ['finance', 'Tài chính', 'money', 'Ngân sách theo kỳ, hạng mục, tài khoản, tài sản – nợ, quỹ dự chi, cho vay, tạm ứng, vàng – ngoại tệ, bảo hiểm'],
   ['report', 'Báo cáo', 'report', 'Đánh giá theo kỳ, xuất PDF / Excel'],
+  ['kpis', 'Chỉ số & mục tiêu', 'report', 'Điểm sức khỏe tổng thể, 9 nhóm chỉ số so với mục tiêu, cảnh báo tổng hợp'],
+  ['longterm', 'Kế hoạch dài hạn', 'plan', 'Mô hình tài chính 20 năm (3 kịch bản), dự án nhà quê, kế hoạch 20 năm, bánh xe cuộc đời'],
   ['plan', 'Kế hoạch & KPI', 'plan', 'Mục tiêu 4 giai đoạn, KPI theo năm, kế hoạch & rà soát tháng'],
   ['handbook', 'Sổ tay hoạch định', 'book', 'Đọc file Word sổ tay ngay trong app'],
   ['settings', 'Cài đặt', 'gear', 'Đồng bộ, thông báo đẩy, bảo mật, sao lưu, nhật ký thay đổi']

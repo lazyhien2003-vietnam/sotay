@@ -95,13 +95,34 @@ const Lock = (() => {
     $('#pinB').onclick = go; i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     $('#pinF').onclick = async e => { e.preventDefault(); if (!await ask('Đăng xuất trên máy này? Thay đổi chưa gửi lên máy chủ sẽ mất.', 'Đăng xuất')) return; clear(); await Sync.signOut(); await DB.clearAll(); location.reload(); };
   }
+  /* Cửa sổ nhập liệu đang mở khi khóa: cất nguyên các phần tử (giữ chữ đã gõ, trình nghe sự kiện), mở khóa xong đặt lại */
+  function stash() {
+    const m = $('#modal'), b = $('#modalBody'); if (!m || m.hidden || !b.firstChild) return null;
+    if (document.activeElement && b.contains(document.activeElement)) document.activeElement.blur();   // cho sự kiện change chạy khi ô còn trong cửa sổ
+    const frag = document.createDocumentFragment(); while (b.firstChild) frag.appendChild(b.firstChild);
+    const st = { frag, gen: b.dataset.gen, cls: b.className }; m.hidden = true; return st;
+  }
+  function restore(st) {
+    if (!st) return; const m = $('#modal'), b = $('#modalBody');
+    b.innerHTML = ''; b.appendChild(st.frag); b.dataset.gen = st.gen; b.className = st.cls; m.hidden = false;
+    toast('Đã mở lại cửa sổ đang nhập dở – bấm Lưu để ghi');
+  }
+  function doLock() {
+    if (!get() || !unlocked) return;
+    unlocked = false; const st = stash(); $('#app').hidden = true;
+    show(() => { $('#screen').innerHTML = ''; $('#app').hidden = false; restore(st); });
+  }
   function watch() {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') hiddenAt = Date.now();
-      else if (get() && hiddenAt && Date.now() - hiddenAt > minutes() * 60000) { unlocked = false; $('#app').hidden = true; show(() => { $('#screen').innerHTML = ''; $('#app').hidden = false; }); }
+      else if (hiddenAt && Date.now() - hiddenAt > minutes() * 60000) doLock();
     });
+    // không thao tác quá thời gian tự khóa (kể cả khi app vẫn đang mở) → khóa
+    let last = Date.now(); const poke = () => { last = Date.now(); };
+    ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach(ev => document.addEventListener(ev, poke, { passive: true, capture: true }));
+    setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - last > minutes() * 60000) doLock(); }, 20000);
   }
-  function lockNow() { unlocked = false; $('#app').hidden = true; show(() => { $('#screen').innerHTML = ''; $('#app').hidden = false; }); }
+  function lockNow() { if (!get()) return; doLock(); }
   return { hasPin: () => !!get(), set, clear, show, watch, lockNow, minutes, setMinutes: m => localStorage.setItem(TKEY, m), get unlocked() { return unlocked; } };
 })();
 

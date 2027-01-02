@@ -4,13 +4,13 @@
    lại – điện thoại sẽ báo "Có bản mới của app".
    Dữ liệu (Supabase) KHÔNG đi qua đây: app tự lưu trong IndexedDB.
    ===================================================================== */
-const VERSION = 'sotay-v13';
+const VERSION = 'sotay-v14';
 const SHELL = [
   './', 'index.html', 'styles.css', 'config.js', 'manifest.webmanifest',
   'vendor/supabase.js', 'vendor/xlsx.full.min.js', 'vendor/mammoth.browser.min.js',
   'js/core.js', 'js/db.js', 'js/sync.js', 'js/ui.js', 'js/data.js', 'js/app.js',
   'js/views/auth.js', 'js/views/home.js', 'js/views/tx.js', 'js/views/habits.js', 'js/views/todo.js',
-  'js/views/finance.js', 'js/views/report.js', 'js/views/plan.js', 'js/views/settings.js',
+  'js/views/finance.js', 'js/views/report.js', 'js/views/plan.js', 'js/views/longterm.js', 'js/views/settings.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
 ];
 

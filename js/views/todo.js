@@ -166,14 +166,16 @@ Views.todo = {
       '<div class="two"><div><label class="l" for="tH">Giờ</label><input class="f" id="tH" type="time" value="' + esc(it.due_time || '') + '"></div><div><label class="l" for="tL">Danh sách</label><input class="f" id="tL" list="tLL" value="' + esc(it.list || '') + '"><datalist id="tLL">' + lists.map(l => '<option value="' + esc(l) + '">').join('') + '</datalist></div></div>' +
       '<label class="l">' + ic('bell') + ' Nhắc trước (thông báo đẩy tới điện thoại)</label><div class="chips" id="tRem">' + REMIND_OPTS.map(([m, l]) => '<span class="chip sm' + (rem.has(m) ? ' on' : '') + '" data-rm="' + m + '">' + l + '</span>').join('') + '</div><div class="small mute" id="tRemH"></div>' +
       '<details' + (it.location || it.travel_min || (it.guests || []).length || it.duration_min ? ' open' : '') + '><summary class="l">Địa điểm, thời gian di chuyển, khách mời</summary>' +
-      '<div class="two"><div><label class="l" for="tLoc">Địa điểm</label><input class="f" id="tLoc" value="' + esc(it.location || '') + '"></div><div><label class="l" for="tTr">Di chuyển (phút)</label><input class="f" id="tTr" inputmode="numeric" value="' + esc(it.travel_min || '') + '"></div></div>' +
+      '<div class="two"><div><label class="l" for="tLoc">Địa điểm</label><input class="f" id="tLoc" value="' + esc(it.location || '') + '"></div><div><label class="l" for="tTr">Di chuyển (phút)</label><div class="row" style="gap:6px"><input class="f grow" id="tTr" inputmode="numeric" value="' + esc(it.travel_min || '') + '"><button class="btn sm" id="tTrE" type="button" title="Ước tính bằng Google Maps">' + ic('pin') + ' Ước tính</button></div></div></div><div class="small" id="tTrR"></div>' +
       '<div class="small mute">Mọi mức nhắc được cộng thêm thời gian di chuyển. ' + (it.location ? '<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(it.location) + '">Mở bản đồ</a>' : '') + '</div>' +
       '<label class="l" for="tDu">Thời lượng (phút)</label><input class="f" id="tDu" inputmode="numeric" value="' + esc(it.duration_min || '') + '">' +
       '<label class="l" for="tG">Khách mời – mỗi dòng: tên | số điện thoại | email</label><textarea class="f" id="tG" rows="2" placeholder="Mẹ | 0912345678">' + esc(guestsTxt) + '</textarea></details>' +
       '<label class="l" for="tSt">Các bước (mỗi dòng một bước, [x] = đã xong)</label><textarea class="f" id="tSt" rows="3">' + esc(stepsTxt) + '</textarea>' +
       '<label class="l" for="tN">Ghi chú</label><textarea class="f" id="tN" rows="2">' + esc(it.note || '') + '</textarea>' +
       '<div class="err-t" id="tEr"></div><div class="acts">' + (isNew ? '' : '<button class="btn danger" id="tDel">Xóa</button>' + ((it.guests || []).length ? '<button class="btn" id="tInv">Mời</button>' : '')) + '<span class="sp"></span><button class="btn" id="tX">Hủy</button><button class="btn primary" id="tOk">Lưu</button></div>', () => {
+      const gen = $('#modalBody').dataset.gen;
       const upd = () => {
+        if ($('#modalBody').dataset.gen !== gen || !$('#tR')) return;   // trình nghe của cửa sổ cũ
         const r = $('#tR').value, isRep = r !== 'none', s = $('#tS').value, e = $('#tE').value;
         $('#tSL').innerHTML = isRep ? 'Bắt đầu lặp <b class="bad">*</b>' : 'Bắt đầu <small class="mute">(không bắt buộc)</small>';
         $('#tEL').innerHTML = isRep ? 'Kết thúc lặp <b class="bad">*</b>' : 'Hạn';
@@ -189,6 +191,15 @@ Views.todo = {
       $$('[data-qd]').forEach(c => c.onclick = () => { $('#tE').value = c.dataset.qd; upd(); });
       upd(); if (isNew && window.innerWidth > 700) $('#tT').focus();
       $('#tX').onclick = closeModal;
+      $('#tTrE').onclick = async () => {
+        const out = $('#tTrR'); out.className = 'small mute'; out.textContent = 'Đang hỏi Google Maps…';
+        try {
+          const r = await travelEstimate($('#tLoc').value.trim(), $('#tE').value || $('#tS').value || todayStr(), $('#tH').value);
+          const buf = Math.ceil(r.minutes * 1.15 / 5) * 5;   // cộng ~15% dự phòng, làm tròn 5 phút
+          $('#tTr').value = buf; UI.modalDirty = true;
+          out.className = 'small good'; out.textContent = '≈ ' + r.minutes + ' phút, ' + fmtD(r.km, 1) + ' km' + (r.via ? ' qua ' + r.via : '') + (r.traffic ? ' (đã tính kẹt xe giờ khởi hành)' : '') + ' → ghi ' + buf + ' phút (cộng dự phòng). Đến: ' + r.to;
+        } catch (err) { out.className = 'small bad'; out.textContent = err.message; }
+      };
       if ($('#tInv')) $('#tInv').onclick = () => invite(it);
       if ($('#tDel')) $('#tDel').onclick = async () => { if (!await ask('Xóa việc "' + it.title + '"?', 'Xóa', true)) return; await remove('items', it); closeModal(); App.rerender(); };
       $('#tOk').onclick = async () => {
@@ -232,7 +243,7 @@ Views.todo = {
     const row = { title: it.title, list: it.list, cal: it.lunar ? 'Âm' : 'Dương', repeat: it.repeat, day: it.lunar ? it.lunar_day : sd.getDate(), month: it.lunar ? it.lunar_month : sd.getMonth() + 1, year: it.repeat === 'none' ? sd.getFullYear() : null, amount: it.amount, owner: it.owner, days: remindList(it).length ? Math.round(Math.max(...remindList(it)) / 1440) : '', note: it.note };
     formModal({
       title: isNew ? 'Thêm mốc' : 'Sửa mốc', row,
-      intro: cur ? 'Lần tới: <b>' + dLabel(cur) + '/' + cur.slice(0, 4) + '</b>' + (it.lunar ? ' (' + Core.lunarLabel(cur) + ')' : '') + (st ? ' · <span class="good">đã đánh dấu ' + (st === 'done' ? 'xong' : 'bỏ qua') + '</span>' : '') : '',
+      intro: cur ? 'Lần tới: <b>' + dLabel(cur) + '/' + cur.slice(0, 4) + '</b>' + (it.lunar ? ' (' + Core.lunarLabel(cur) + ')' : '') + (movedFrom(it, cur) ? ' · <span class="warn">đã dời từ ' + dShort(movedFrom(it, cur)) + '</span>' : '') + (st ? ' · <span class="good">đã đánh dấu ' + (st === 'done' ? 'xong' : 'bỏ qua') + '</span>' : '') : '',
       fields: [{ k: 'title', label: 'Sự kiện', req: true }, { k: 'list', label: 'Nhóm', list: () => [...new Set(MS_GROUPS.concat(D.items.filter(i => i.kind === 'milestone').map(i => i.list).filter(Boolean)))], half: true },
         { k: 'repeat', label: 'Lặp lại', type: 'select', req: true, opts: [['yearly', 'Hằng năm'], ['monthly', 'Hằng tháng'], ['none', 'Một lần']], half: true },
         { k: 'cal', label: 'Lịch', type: 'select', req: true, opts: ['Dương', 'Âm'], half: true, show: v => v.repeat === 'yearly' },
@@ -240,7 +251,7 @@ Views.todo = {
         { k: 'amount', label: 'Số tiền dự kiến', type: 'money', half: true }, { k: 'owner', label: 'Người phụ trách', half: true },
         { k: 'days', label: 'Nhắc trước (ngày)', type: 'number', help: 'Thông báo đẩy lúc ' + (remCfg().hour || '08:00') + ' của ngày đó và đúng ngày mốc' }, { k: 'note', label: 'Ghi chú', type: 'textarea' }],
       onChange: (v, body) => { const h = $('#msPrev', body) || (() => { const d = document.createElement('div'); d.id = 'msPrev'; d.className = 'small good'; $('#fmE', body).before(d); return d; })(); const x = this.msBuild(it, v); h.textContent = x.error ? '' : (x.row ? 'Lần tới: ' + (Core.nextOcc(x.row, today, 800) ? dLabel(Core.nextOcc(x.row, today, 800)) + '/' + Core.nextOcc(x.row, today, 800).slice(0, 4) : '–') : ''); },
-      buttons: cur && !st ? '<button class="btn" id="msDone">Xong lần này</button><button class="btn" id="msSkip">Bỏ qua lần này</button>' : st ? '<button class="btn" id="msUndo">Bỏ đánh dấu</button>' : '',
+      buttons: cur && !st ? '<button class="btn" id="msDone">Xong lần này</button><button class="btn" id="msSkip">Bỏ qua lần này</button><button class="btn" id="msMove">Dời lịch</button>' + (movedFrom(it, cur) ? '<button class="btn" id="msUnmove">Hủy dời</button>' : '') : st ? '<button class="btn" id="msUndo">Bỏ đánh dấu</button>' : '',
       onDelete: isNew ? null : async () => { await remove('items', it); App.rerender(); },
       onSave: async v => { const x = this.msBuild(it, v); if (x.error) return x.error; await save('items', x.row); App.rerender(); },
       bind: () => {
@@ -248,8 +259,26 @@ Views.todo = {
         if ($('#msDone')) $('#msDone').onclick = () => mark('done');
         if ($('#msSkip')) $('#msSkip').onclick = () => mark('skipped');
         if ($('#msUndo')) $('#msUndo').onclick = async () => { await remove('item_occurrences', byId('item_occurrences', occKey(it.id, cur))); closeModal(); App.rerender(); };
+        if ($('#msMove')) $('#msMove').onclick = () => this.moveForm(it, cur);
+        if ($('#msUnmove')) $('#msUnmove').onclick = async () => { const f = movedFrom(it, cur); await remove('item_occurrences', byId('item_occurrences', occKey(it.id, f))); closeModal(); App.rerender(); toast('Đã trả về ngày ' + dShort(f)); };
       }
     });
+  },
+  /** Dời một lần của mốc/việc lặp sang ngày khác: lần cũ ghi "đã dời", ngày mới thành lần cần làm (có nhắc) */
+  moveForm(it, cur) {
+    const today = todayStr();
+    formModal({ title: 'Dời lịch: ' + it.title, intro: 'Lần đang dời: <b>' + dLabel(cur) + '/' + cur.slice(0, 4) + '</b>. Các lần sau vẫn giữ lịch cũ.' + (it.remind ? ' Thông báo đẩy sẽ nhắc theo ngày mới.' : ''),
+      row: { to: addDays(cur < today ? today : cur, 1), time: it.due_time || '' },
+      fields: [{ k: 'to', label: 'Sang ngày', type: 'date', req: true, half: true }, { k: 'note', label: 'Lý do (không bắt buộc)', half: true }],
+      extra: '<div class="chips">' + [['+1 ngày', 1], ['+3 ngày', 3], ['+1 tuần', 7], ['Cuối tuần', 'w']].map(([l, k]) => '<span class="chip sm" data-mv="' + k + '">' + l + '</span>').join('') + '</div>',
+      bind: body => $$('[data-mv]', body).forEach(c => c.onclick = () => { const k = c.dataset.mv, base = cur < today ? today : cur; $('#ff_to').value = k === 'w' ? addDays(base, (6 - Core.dow(base) + 7) % 7 || 7) : addDays(base, +k); }),
+      onSave: async v => {
+        if (v.to === cur) return 'Chọn ngày khác ngày đang dời.';
+        if (v.to < today) return 'Ngày mới phải từ hôm nay trở đi.';
+        const orig = movedFrom(it, cur) || cur;   // dời tiếp một lần đã dời: sửa luôn bản ghi gốc
+        await save('item_occurrences', { id: occKey(it.id, orig), item_id: it.id, occ_date: orig, status: 'moved', moved_to: v.to, note: v.note || null, done_at: new Date().toISOString() });
+        App.rerender(); toast('Đã dời ' + it.title + ' sang ' + dLabel(v.to));
+      } });
   },
   msBuild(it, v) {
     const day = Math.round(+v.day), month = Math.round(+v.month || 1), lunar = v.repeat === 'yearly' && v.cal === 'Âm';
